@@ -22,7 +22,12 @@ pytestmark = pytest.mark.integration
 #: The three tables where the pair is *not* constrained, and why. They carry
 #: no foreign key to `projects` because they outlive the rows they describe,
 #: and a composite key would reintroduce a cascade over the largest tables in
-#: the schema. Their only writer is ingest, which checks the pair itself.
+#: the schema. Nothing structural enforces the pair, so each writer has to.
+#:
+#: Ingest was the only writer until 2026-11-29, when the turn loop began
+#: writing `metric_samples` as well. It cannot write a mismatched pair: both
+#: columns come from one `ClaimedDispatch`, whose own row carries the
+#: constrained pair, rather than from a request body.
 BY_INGEST_ONLY = {"events", "logs", "metric_samples"}
 
 

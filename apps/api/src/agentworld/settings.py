@@ -154,6 +154,13 @@ class Settings(BaseSettings):
     #: call already in flight becomes `needs_review` rather than a retry. The
     #: egress policy's own total timeout is 30 seconds, so 120 leaves room
     #: for the claim, the credential decryption and the report.
+    #:
+    #: A managed step may make several calls under one lease now, and this is
+    #: what bounds them: `services.dispatch.wall_clock_for` subtracts one
+    #: call and a reporting margin from the lease to get the turn loop's
+    #: budget, and the loop stops at `dispatches.leased_until` when that is
+    #: tighter. So a shorter lease shortens the loop rather than risking a
+    #: reclaim mid-turn.
     worker_lease_seconds: int = Field(default=120, ge=10, le=3600)
     #: Consecutive failed turns before the loop exits non-zero. Same reason
     #: as the reaper's: a worker spinning against a database that is refusing

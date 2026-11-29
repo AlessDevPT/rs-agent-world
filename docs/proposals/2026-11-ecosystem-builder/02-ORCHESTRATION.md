@@ -347,8 +347,15 @@ Points worth stating:
   returns to `pending` with `run_after` unset, and granting the approval re-dispatches with
   the history restored. A held-open HTTP call or a sleeping worker would be the obvious
   implementation and would not survive a deploy.
-- **Token counts and durations go to `metric_samples`** through the existing metric events,
-  so cost analytics later needs no new plumbing — only a UI.
+- **Token counts and durations go to `metric_samples`**, written by the worker through
+  `TelemetryRepository.append_metrics` — three samples a turn, labelled with provider,
+  model and turn number, in the same transaction as the step event. **Corrected
+  2026-11-29**: this said "through the existing metric events", and that route does not
+  exist. `metric` is not a namespace the reducers dispatch on, so a `metric.recorded`
+  event appends a row to `events` and changes nothing else — which is deliberate, and is
+  why telemetry has its own tables. The intent holds: cost analytics needs a UI and not
+  new plumbing, because the table, the partitioning and the writer were all already
+  there.
 
 ## 6. Executing against a dispatchable agent
 

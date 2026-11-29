@@ -195,12 +195,15 @@ behaviour changes.
 
 ### Phase 3 — Execution core + island skeleton  *(Tracks A and B, 3 w)*
 
-> **Status, 2026-11-20 — not complete.** Track A: T0–T6d are in, and T8 turned out to be
-> seven-ninths done once it was measured. What remains is **T7a** (the turn loop,
-> `max_turns`, the wall clock, metric emission), **T8's `on_failure = 'fail'`**, **T13**
-> (the second provider and the conformance suite it needs), the **event bus and
-> WebSocket gateway**, and the one **live provider call**, which needs a key rather than
-> code. Track B: **nothing built** - `apps/web/world/` holds a README.
+> **Status, 2026-11-20 — not complete**, and narrowed three times since. Track A: T0–T6d are
+> in, and T8 turned out to be seven-ninths done once it was measured. What remained then
+> was **T7a** (the turn loop, `max_turns`, the wall clock, metric emission), **T8's
+> `on_failure = 'fail'`**, **T13** (the second provider and the conformance suite it
+> needs), the **event bus and WebSocket gateway**, and the one **live provider call**,
+> which needs a key rather than code. The gateway landed with the realtime spine, T13
+> closed on 2026-11-28 and T7a on 2026-11-29, so what is left in Track A is **T8's
+> `on_failure`** and the live call. Track B: **nothing built** - `apps/web/world/` holds a
+> README.
 >
 > The ledger below was reconciled against the suites on 2026-11-17 and again on
 > 2026-11-20, when the realtime criteria were written for the first time: the gateway had
@@ -352,11 +355,17 @@ The first phase where something runs, and the first where something is visible.
   criterion that proves the bus is a bus, and the `api` CI job now starts Redis for it.
   What the implementation had to settle beyond those decisions is in
   [`21-M5-REALTIME-SPINE.md`](21-M5-REALTIME-SPINE.md).
-- **Open, partly.** **T7a — the managed agent turn.** `services/dispatch.py` performs one
-  model call per step and says so; the loop, `max_turns`, the wall clock and the
-  `metric.recorded` emission are this phase's. The three tool criteria that used to sit
-  beside them are **T7b** now, in Phase 3a with T10 (P2), because a `tool_call` step
-  cannot be published until a `tools` table exists.
+- **Done, 2026-11-29.** **T7a — the managed agent turn.** `_managed_agent_turn` is a
+  bounded loop: `max_turns` and a wall clock derived from the lease each end a step with
+  their own error code, and each turn's tokens and duration reach `metric_samples`
+  through `append_metrics` - the criterion that named `metric.recorded` was amended,
+  because `metric` folds into nothing and the event could never have reached the table.
+  **The loop cannot turn twice in this release**, since it continues only on a tool
+  request and no tool is offered; the budgets are enforced and tested rather than
+  exercised. The three tool criteria that used to sit beside them are **T7b** now, in
+  Phase 3a with T10 (P2), because a `tool_call` step cannot be published until a `tools`
+  table exists - and with them `tool.denied` and a managed agent's run trace, both of
+  which need a `RUN` subject that a managed dispatch does not have.
 - **Open, nearly closed.** **T8 — retries, timeouts, dead letters, uncertain outcomes.**
   Seven of its nine criteria are met by T6-T6d and are now marked as such in
   `08-PHASE-3-READINESS.md`; two were amended there, and the step-timeout criterion moved
@@ -752,12 +761,47 @@ The first phase where something runs, and the first where something is visible.
 > nothing configures otherwise. The conformance suite reaches a real socket, so what is
 > proved is the wire contract and the dispatch path, not interoperability with any
 > particular server's reading of the API.
+>
+> **T7a's two pass as of 2026-11-29**, one of them amended - see the boxes. Two things
+> they leave for later, recorded here so the ticks are not read as covering them.
+> **A managed agent still writes no run trace.** `runs` and `run_steps` fold correctly,
+> but every `run.*` event in the codebase comes from the ingest API, and a managed
+> dispatch has no `RUN` subject to emit one against; the live-provider box at the top of
+> this list asks for a run trace and is still open for that reason as well as for the
+> key. **`tool.denied` stays deferred to T7b** for the same missing subject, on top of
+> having no tool to deny.
 
-- [ ] **`max_turns` and the wall clock both terminate the turn loop** (T7a). Neither
-      exists today: no `max_turns`, `wall_clock` or `turn_limit` anywhere in `apps/api/`.
-- [ ] **Token counts and durations reach `metric_samples`** through `metric.recorded`,
-      with no new plumbing (T7a). The event type and the table both exist; the dispatch
-      emits neither.
+- [x] **`max_turns` and the wall clock both terminate the turn loop** (T7a), each on its
+      own, with its own terminal error code.
+      **Met 2026-11-29, as an enforced bound rather than an exercised path.**
+      `_managed_agent_turn` is a loop carrying `messages`; `DEFAULT_MAX_TURNS = 4` ends it
+      as `turn_budget_exhausted` and the wall clock as `turn_wall_clock_exhausted`, both
+      non-retryable because the next attempt would spend the same tokens to stop in the
+      same place. `tests/integration/test_turn_loop.py` reaches each with the other left
+      generous, so neither is the other under a second name, and
+      `tests/unit/test_turn_budget.py` holds the arithmetic.
+      **What the tick does not say:** the loop continues on one condition - the model
+      answering `tool_use` - and nothing in this release offers a model a tool, so a
+      published workflow's step still makes exactly one call. The second turn is reached
+      in the tests by a fake provider asking for a tool unprompted. Real continuation
+      needs T7b, and not only for execution: `Message` is a role and a string, so the
+      tool request cannot be echoed back and no result can be keyed to it.
+- [x] **Token counts and durations reach `metric_samples`** (T7a) - **criterion amended:**
+      through `TelemetryRepository.append_metrics`, not through `metric.recorded`.
+      **Met 2026-11-29.** Three samples a turn - `managed_turn.input_tokens`,
+      `managed_turn.output_tokens`, `managed_turn.duration_seconds` - written by
+      `DispatchWorker.report` in the same transaction that settles the dispatch and
+      appends the step event, so a cost row cannot outlive an outcome that rolled back.
+      Asserted in `test_turn_loop.py`, including the rollback.
+      **Why the amendment.** "Through the existing metric events" asked for something that
+      cannot happen: `metric` is not a key in `_REDUCERS`, so a `metric.recorded` event
+      appends a row to `events` and changes nothing else - which
+      `TelemetryRepository`'s docstring states as a decision, telemetry having its own
+      tables so a producer's numbers do not churn the cursor its real events share. The
+      spirit of "no new plumbing" is kept: the same table, the same monthly partitioning,
+      the same single writer, no reducer and no new table. What is new is a second
+      *caller* of it - until now the only one was `IngestService.ingest_metrics`, under an
+      external agent's API key.
 - [ ] **A dead dispatch applies `on_failure = 'fail'`** (T8). `step_failed` is already
       emitted; the column has had a check constraint and no reader since T0. `continue`
       and `route` are Phase 5's, per P6.

@@ -37,12 +37,13 @@ have arrived.
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import random
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from agentworld.domain.enums import (
     DispatchKind,
@@ -71,6 +72,7 @@ from agentworld.infra.providers import (
 )
 from agentworld.repositories.base import TenantScope
 from agentworld.repositories.dispatches import ClaimedDispatch, ExpiredLease
+from agentworld.repositories.events import MetricPoint
 from agentworld.repositories.unit_of_work import UnitOfWork, UnitOfWorkFactory
 from agentworld.services.credentials import CredentialService
 from agentworld.services.executions import ExecutionService
@@ -81,6 +83,10 @@ log = get_logger(__name__)
 #: than any single outbound call's total timeout, so a slow provider does not
 #: look like a crash; short enough that a crashed worker's work moves within
 #: a minute or two rather than at the next deploy.
+#:
+#: A managed step may now make several calls under one claim, so this is also
+#: what bounds the turn loop - see `wall_clock_for`, which derives the loop's
+#: budget from it rather than naming a second number beside it.
 DEFAULT_LEASE_SECONDS = 120
 
 #: A model answered, and said nothing usable. Values are lower snake case
@@ -103,6 +109,114 @@ RETRY_AFTER_MAX_SECONDS = 900
 #: Attempts a dispatch gets before it is dead. One for consequential work,
 #: which cannot be retried blindly - and which this release cannot produce.
 DEFAULT_MAX_ATTEMPTS = 3
+
+#: Model calls one managed step may make under one claim. A turn is one
+#: `provider.complete`, and the loop takes a second one only when the model
+#: asks for a tool - which nothing in this release offers it, so a published
+#: workflow's step still makes exactly one call. The budget is enforced and
+#: tested rather than exercised; `_managed_agent_turn` says why.
+DEFAULT_MAX_TURNS = 4
+
+#: Seconds of the lease held back for everything that is not a model call:
+#: the claim, the credential decryption, the settle, the step event and the
+#: metric rows. Slack rather than a measurement - the report is one
+#: transaction and waits on nothing outbound - and deliberately generous,
+#: because the cost of being wrong is a `needs_review` step that a person
+#: has to read.
+TURN_REPORT_MARGIN_SECONDS = 15.0
+
+#: The loop had turns left and ran out of time, or the other way about. Two
+#: codes rather than one, because the remedies differ: a tenant whose steps
+#: end on the first wants a longer budget, and one whose steps end on the
+#: second wants a faster model or a shorter prompt.
+TURN_BUDGET_EXHAUSTED = "turn_budget_exhausted"
+TURN_WALL_CLOCK_EXHAUSTED = "turn_wall_clock_exhausted"
+
+#: What a model that asked for a tool is told. Not a tool result: there is no
+#: result, because nothing ran. Fabricating one would teach the model that a
+#: tool it never called had succeeded, which is worse than refusing.
+TOOL_USE_UNAVAILABLE = (
+    "No tool is available in this environment. Nothing was offered with this "
+    "request and nothing can be executed on your behalf, so this is not a "
+    "failure you should retry. Answer with text, using only what you already "
+    "have, or say plainly that you cannot."
+)
+
+#: The three samples a turn produces. Names are dotted and lower case like
+#: the rest of this taxonomy, and the unit is on the row rather than in the
+#: name so a reader does not have to parse one.
+INPUT_TOKENS_METRIC = "managed_turn.input_tokens"
+OUTPUT_TOKENS_METRIC = "managed_turn.output_tokens"
+TURN_DURATION_METRIC = "managed_turn.duration_seconds"
+
+
+def _utcnow() -> dt.datetime:
+    """The clock, as a default argument rather than a call in the loop.
+
+    Injected so the wall-clock budget can be tested by stepping a clock
+    instead of by sleeping - a test that proves a 75-second budget by
+    waiting 75 seconds is a test nobody runs.
+    """
+    return dt.datetime.now(dt.UTC)
+
+
+def wall_clock_for(
+    *,
+    lease_seconds: float,
+    call_timeout_seconds: float,
+    margin: float = TURN_REPORT_MARGIN_SECONDS,
+) -> float:
+    """The longest a turn loop may run under a lease of this length.
+
+    The budget is checked *before* a turn, so a call started just inside it
+    may still be in flight when it expires. The lease therefore has to hold
+    the budget, one whole call and the report:
+
+        wall clock + one call + margin <= lease
+
+    which rearranged is this function: 120 - 30 - 15 = 75 with the deployed
+    defaults. Derived rather than chosen, so that raising the lease or the
+    egress policy's timeout moves the budget with it instead of silently
+    invalidating it - which is what a comment saying "90 is safely under
+    120" would have done, since 90 + 30 is exactly 120 and leaves the report
+    outside the lease.
+    """
+    return lease_seconds - call_timeout_seconds - margin
+
+
+def _refuse_unsafe_budget(
+    *,
+    wall_clock: float,
+    call_timeout: float,
+    lease: float = DEFAULT_LEASE_SECONDS,
+) -> None:
+    """Refuse a budget that cannot finish inside the lease.
+
+    At construction rather than on the first dispatch: these are
+    configuration, and configuration that cannot hold should stop the
+    process about to use it rather than produce an unexplained
+    `needs_review` step an hour later.
+
+    Checked against the *default* lease, which is what a deployed worker
+    takes - `Settings.worker_lease_seconds` defaults to 120 as well. A
+    worker configured with a shorter one is not refused here, because
+    several tests lease for a second on purpose to make the reaper act, and
+    because the loop reads the real deadline off `ClaimedDispatch.leased_until`
+    and stops at whichever bound is tighter. This catches the constants
+    drifting apart; that handles a short lease.
+    """
+    if wall_clock <= 0:
+        raise ValueError(
+            f"the turn loop needs a positive wall clock, not {wall_clock:g}s - "
+            f"a {lease:g}s lease cannot hold a {call_timeout:g}s call and "
+            f"{TURN_REPORT_MARGIN_SECONDS:g}s of reporting margin"
+        )
+    if wall_clock + call_timeout + TURN_REPORT_MARGIN_SECONDS > lease:
+        raise ValueError(
+            f"a {wall_clock:g}s turn budget, a {call_timeout:g}s call and "
+            f"{TURN_REPORT_MARGIN_SECONDS:g}s of reporting margin do not fit in a "
+            f"{lease:g}s lease"
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +245,14 @@ class Outcome:
     #: runner-crash path, say - keeps the old behaviour of being retried,
     #: bounded by the attempt budget.
     retryable: bool = True
+    #: What the turns cost and how long they took, as rows for
+    #: `metric_samples`. Carried on the outcome rather than written where
+    #: they are measured, because `perform` holds no transaction: `report`
+    #: writes these in the one transaction that also settles the dispatch and
+    #: appends the step event, so a cost row cannot exist for a step whose
+    #: outcome was rolled back. Empty for every outcome settled before a call
+    #: was made.
+    metrics: Sequence[MetricPoint] = ()
 
     @property
     def is_success(self) -> bool:
@@ -152,10 +274,33 @@ class StepRunner:
         *,
         credentials: CredentialService,
         client: GuardedClient,
+        max_turns: int = DEFAULT_MAX_TURNS,
+        wall_clock_seconds: float | None = None,
+        now: Callable[[], dt.datetime] = _utcnow,
     ) -> None:
+        """The three budgets are arguments so a test can make them bite.
+
+        `wall_clock_seconds` defaults to `wall_clock_for` over this client's
+        own egress policy, so the budget follows the timeout a deployment
+        actually configured rather than a number copied beside it. An
+        explicit one is still checked: a caller cannot ask for a budget that
+        would outlive the lease.
+        """
+        if max_turns < 1:
+            raise ValueError(f"a step needs at least one turn, not {max_turns}")
+        allowance = client.policy.total_timeout_seconds
+        budget = (
+            wall_clock_for(lease_seconds=DEFAULT_LEASE_SECONDS, call_timeout_seconds=allowance)
+            if wall_clock_seconds is None
+            else wall_clock_seconds
+        )
+        _refuse_unsafe_budget(wall_clock=budget, call_timeout=allowance)
         self._factory = factory
         self._credentials = credentials
         self._client = client
+        self._max_turns = max_turns
+        self._wall_clock_seconds = budget
+        self._now = now
 
     async def perform(self, claimed: ClaimedDispatch) -> Outcome:
         """Do the work, and never raise.
@@ -215,12 +360,46 @@ class StepRunner:
                 )
 
     async def _managed_agent_turn(self, claimed: ClaimedDispatch) -> Outcome:
-        """One model call on behalf of one managed agent.
+        """The turns one managed agent takes for one step.
 
-        The credential is decrypted immediately before the call and lives as
-        a local for its duration. It is not in the instruction, not in the
-        event, and not in the outcome - `instruction` carries a credential
-        *reference*, which is the only form in which one travels.
+        The credential is decrypted immediately before the first call and
+        lives as a local for the loop's duration. It is not in the
+        instruction, not in the event, and not in the outcome -
+        `instruction` carries a credential *reference*, which is the only
+        form in which one travels.
+
+        ## What makes it turn again
+
+        One thing: the model answering `tool_use`. That is the only edge in
+        `02-ORCHESTRATION.md` section 5 carrying a `continue`, and it is the
+        only one here.
+
+        **Which means that in this release the loop runs exactly once per
+        step.** `tools` is never set on the request, because tool execution,
+        the grant check and `tool.denied` are T7b's, and `advance()` cannot
+        publish a `tool_call` step until a `tools` table exists. A model
+        offered nothing cannot ask for a tool. So both budgets below are
+        enforced and tested, and neither is exercised by a published
+        workflow - stated rather than left to be discovered, because a
+        budget nothing has ever reached is a budget nobody should assume
+        works.
+
+        When a tool *is* asked for, the refusal goes back as a user message
+        and no tool result is invented. The reconstructed history is lossy
+        by construction: `Message` is a role and a string, with nowhere to
+        put the tool request itself or a result keyed to it, so the model
+        cannot be shown what it asked for. That is the second reason the
+        real continuation is T7b's rather than this task's.
+
+        ## The two budgets
+
+        `max_turns` bounds the calls and the wall clock bounds the time, and
+        either ends the step on its own with its own error code. The wall
+        clock is the earlier of its own budget and the last moment at which
+        one more call could still be reported inside the lease - read off
+        `claimed.leased_until`, so it counts the time the claim and the plan
+        already spent, and is right for a deployment leasing for less than
+        the default.
         """
         try:
             plan = await self._plan(claimed)
@@ -252,54 +431,143 @@ class StepRunner:
                 error=f"this server has no implementation for the provider '{exc}'",
                 error_code="misconfigured",
             )
-        request = CompletionRequest(
-            model=plan.model_id,
-            messages=[Message(role=Role.USER, content=plan.prompt)],
-            max_output_tokens=plan.max_output_tokens,
-            system=plan.system,
-            idempotency_token=str(claimed.idempotency_token),
+        allowance = self._client.policy.total_timeout_seconds
+        deadline = min(
+            self._now() + dt.timedelta(seconds=self._wall_clock_seconds),
+            claimed.leased_until - dt.timedelta(seconds=allowance + TURN_REPORT_MARGIN_SECONDS),
         )
+        messages: list[Message] = [Message(role=Role.USER, content=plan.prompt)]
+        turns: list[_Turn] = []
 
-        # Before the call, not after: if the lease expires with this set, the
-        # reaper knows the request was in flight.
-        async with self._factory.begin(visible_workspaces={claimed.workspace_id}) as work:
-            await work.dispatch_claims(TenantScope(claimed.workspace_id)).mark_side_effect_started(
-                claimed.id
+        for number in range(1, self._max_turns + 1):
+            # Checked before every turn but the first. A step always gets one
+            # call: a budget able to refuse the first would turn a slow claim
+            # into a step that spent nothing and produced nothing, and the
+            # lease arithmetic above already reserves room for one call.
+            if number > 1 and self._now() >= deadline:
+                return _exhausted(
+                    code=TURN_WALL_CLOCK_EXHAUSTED,
+                    error=(
+                        f"the turn loop ran out of time after {len(turns)} turns, with "
+                        "the model still asking for a tool"
+                    ),
+                    turns=turns,
+                    plan=plan,
+                )
+
+            request = CompletionRequest(
+                model=plan.model_id,
+                messages=tuple(messages),
+                max_output_tokens=plan.max_output_tokens,
+                system=plan.system,
+                idempotency_token=_turn_token(claimed.idempotency_token, number),
             )
 
-        try:
-            completion = await provider.complete(request)
-        except ProviderError as exc:
-            # Only a timeout is uncertain. A 5xx means the provider answered
-            # and said it failed; a connection error means the request never
-            # left. Both are known failures and are retried. A timeout means
-            # the request was sent and nothing came back, which says nothing
-            # about whether it was served - so it goes to a person rather
-            # than being guessed at in either direction.
-            uncertain = exc.failure is ProviderFailure.TIMEOUT
-            return Outcome(
-                status=DispatchStatus.NEEDS_REVIEW if uncertain else DispatchStatus.FAILED,
-                error=str(exc),
-                error_code=exc.failure.value,
-                uncertain=uncertain,
-                retry_after_seconds=exc.retry_after_seconds,
-                retryable=exc.failure.is_retryable,
+            # Before the call, not after: if the lease expires with this set,
+            # the reaper knows the request was in flight. Written again every
+            # turn, because what the reaper needs to know is whether the
+            # *latest* call was.
+            async with self._factory.begin(visible_workspaces={claimed.workspace_id}) as work:
+                await work.dispatch_claims(
+                    TenantScope(claimed.workspace_id)
+                ).mark_side_effect_started(claimed.id)
+
+            begun = self._now()
+            try:
+                # The egress policy's `total_timeout_seconds` reaches httpx
+                # as a *per-phase* timeout - connect, read, write, pool - so
+                # a response trickling one byte at a time resets it and no
+                # single call is bounded by it at all. The budget arithmetic
+                # needs a real bound, so the same number is imposed here over
+                # the whole call. A call cut off by it is classified exactly
+                # as the adapter classifies a read timeout, because the facts
+                # are the same: the request was sent, nothing came back, and
+                # nobody knows whether it was served.
+                async with asyncio.timeout(allowance):
+                    completion = await provider.complete(request)
+            except ProviderError as exc:
+                # Only a timeout is uncertain. A 5xx means the provider
+                # answered and said it failed; a connection error means the
+                # request never left. Both are known failures and are
+                # retried. A timeout means the request was sent and nothing
+                # came back, which says nothing about whether it was served -
+                # so it goes to a person rather than being guessed at in
+                # either direction.
+                uncertain = exc.failure is ProviderFailure.TIMEOUT
+                return _measured(
+                    Outcome(
+                        status=(
+                            DispatchStatus.NEEDS_REVIEW if uncertain else DispatchStatus.FAILED
+                        ),
+                        error=str(exc),
+                        error_code=exc.failure.value,
+                        uncertain=uncertain,
+                        retry_after_seconds=exc.retry_after_seconds,
+                        retryable=exc.failure.is_retryable,
+                    ),
+                    turns,
+                    plan,
+                )
+            except TimeoutError:
+                return _measured(
+                    Outcome(
+                        status=DispatchStatus.NEEDS_REVIEW,
+                        error=(
+                            f"the provider did not answer within {allowance:g} seconds on "
+                            f"turn {number}"
+                        ),
+                        error_code=ProviderFailure.TIMEOUT.value,
+                        uncertain=True,
+                        retryable=ProviderFailure.TIMEOUT.is_retryable,
+                    ),
+                    turns,
+                    plan,
+                )
+
+            # One read of the clock, used for both the duration and the
+            # sample's timestamp, so the two cannot disagree.
+            ended = self._now()
+            turns.append(
+                _Turn(
+                    number=number,
+                    input_tokens=completion.usage.input_tokens,
+                    output_tokens=completion.usage.output_tokens,
+                    seconds=(ended - begun).total_seconds(),
+                    occurred_at=ended,
+                    stop_reason=completion.stop_reason,
+                    model=completion.model,
+                )
             )
 
-        if (unusable := _unusable(completion)) is not None:
-            return unusable
+            if (unusable := _unusable(completion)) is not None:
+                return _measured(unusable, turns, plan)
 
-        return Outcome(
-            status=DispatchStatus.SUCCEEDED,
-            output={
-                "text": completion.text,
-                "stop_reason": completion.stop_reason.value,
-                "model": completion.model,
-                "usage": {
-                    "input_tokens": completion.usage.input_tokens,
-                    "output_tokens": completion.usage.output_tokens,
-                },
-            },
+            if completion.stop_reason is not StopReason.TOOL_USE:
+                return _measured(
+                    Outcome(
+                        status=DispatchStatus.SUCCEEDED,
+                        output=_output(completion, turns),
+                    ),
+                    turns,
+                    plan,
+                )
+
+            # The assistant turn is appended only when it actually said
+            # something: a blank message is not a turn, and an API that
+            # refuses empty content would reject the whole next request over
+            # one. The refusal always goes back.
+            if completion.text.strip():
+                messages.append(Message(role=Role.ASSISTANT, content=completion.text))
+            messages.append(Message(role=Role.USER, content=TOOL_USE_UNAVAILABLE))
+
+        return _exhausted(
+            code=TURN_BUDGET_EXHAUSTED,
+            error=(
+                f"the turn limit of {self._max_turns} was reached with the model still "
+                "asking for a tool"
+            ),
+            turns=turns,
+            plan=plan,
         )
 
     async def _execution_still_wants_this(self, claimed: ClaimedDispatch) -> bool:
@@ -371,6 +639,29 @@ class _TurnPlan:
     system: str | None
     prompt: str
     max_output_tokens: int
+
+
+@dataclass(frozen=True, slots=True)
+class _Turn:
+    """One completed call: what it cost, how long it took, how it ended.
+
+    Recorded for every turn that returned, including the turn a budget then
+    cut the loop off after - the tokens were spent whatever the step became,
+    and a cost table that omitted them would under-report exactly the runs
+    an operator is looking into.
+
+    No text. The answer belongs in the step's output, which carries the last
+    turn's, and copying it per turn would put a model's words in a second
+    place with different retention.
+    """
+
+    number: int
+    input_tokens: int
+    output_tokens: int
+    seconds: float
+    occurred_at: dt.datetime
+    stop_reason: StopReason
+    model: str
 
 
 class DispatchWorker:
@@ -473,10 +764,10 @@ class DispatchWorker:
         the reaper decided, because the reaper may have decided
         `needs_review`.
 
-        The settle and the event are one transaction. The advance is a
-        separate one, after it: `advance_once` takes the execution's row lock
-        and decides from committed state, so folding the outcome first is
-        what lets it see the step as finished.
+        The settle, the event and the turn metrics are one transaction. The
+        advance is a separate one, after it: `advance_once` takes the
+        execution's row lock and decides from committed state, so folding
+        the outcome first is what lets it see the step as finished.
         """
         retrying = _will_retry(claimed, outcome)
         async with self._factory.begin(visible_workspaces={claimed.workspace_id}) as work:
@@ -501,6 +792,17 @@ class DispatchWorker:
                     reason="the lease was already taken back",
                 )
                 return False
+
+            # In the settle's transaction, which is also the step event's.
+            # Before the two early returns below rather than beside
+            # `_report_step`, because tokens were spent whatever the step
+            # became: an uncertain outcome's earlier turns and a retryable
+            # failure's turns cost real money, and a cost table that omitted
+            # them would under-report exactly the runs an operator is
+            # looking into. `settle` is what makes this exactly once - a
+            # second report of the same attempt finds the row already moved
+            # and returns above - so a replayed report cannot double-count.
+            await _record_metrics(work, claimed, outcome)
 
             if outcome.uncertain:
                 # No step event. The step's outcome is genuinely unknown, and
@@ -811,6 +1113,200 @@ def _backoff(claimed: ClaimedDispatch, outcome: Outcome) -> dt.datetime:
     return dt.datetime.now(dt.UTC) + dt.timedelta(seconds=random.uniform(ceiling / 2, ceiling))
 
 
+def _turn_token(token: UUID, number: int) -> str:
+    """The idempotency token for one turn.
+
+    The dispatch's token unchanged for the first, so a one-turn step carries
+    exactly what it carried before this loop existed and a receiver that
+    deduped a retry on it still does. Later turns are different requests and
+    must not share it: a provider honouring the token could answer the
+    second turn with the first turn's reply, which is the one failure mode
+    idempotency keys have.
+    """
+    return str(token) if number == 1 else f"{token}:{number}"
+
+
+def _usage(turns: Sequence[_Turn]) -> dict[str, int]:
+    """The step's token totals, in the two keys every provider reports.
+
+    Summed across turns, which for the one-turn case is that turn's own
+    usage - so the shape and the values are what they have always been.
+    """
+    return {
+        "input_tokens": sum(turn.input_tokens for turn in turns),
+        "output_tokens": sum(turn.output_tokens for turn in turns),
+    }
+
+
+def _per_turn(turns: Sequence[_Turn]) -> list[dict[str, Any]]:
+    """The same numbers, kept per turn rather than only summed."""
+    return [
+        {
+            "turn": turn.number,
+            "input_tokens": turn.input_tokens,
+            "output_tokens": turn.output_tokens,
+            "seconds": round(turn.seconds, 3),
+            "stop_reason": turn.stop_reason.value,
+        }
+        for turn in turns
+    ]
+
+
+def _output(completion: Completion, turns: Sequence[_Turn]) -> dict[str, Any]:
+    """The step's recorded answer.
+
+    The four keys a one-turn step has always had, with the same values.
+    That is a compatibility guarantee rather than a style: a workflow may
+    map `$.steps.x.output` *whole* into the next step's input, where
+    `_prompt` renders every key as a line of the prompt, so an extra key
+    would quietly change what the next model is asked. One turn's totals
+    are that turn's usage, so `usage` is identical too.
+
+    The per-turn detail appears only when there was more than one turn -
+    which no published workflow can produce in this release, because the
+    loop turns again only for a tool call and no tool is offered.
+    """
+    recorded: dict[str, Any] = {
+        "text": completion.text,
+        "stop_reason": completion.stop_reason.value,
+        "model": completion.model,
+        "usage": _usage(turns),
+    }
+    if len(turns) > 1:
+        recorded["turns"] = len(turns)
+        recorded["turn_usage"] = _per_turn(turns)
+    return recorded
+
+
+def _exhausted(*, code: str, error: str, turns: Sequence[_Turn], plan: _TurnPlan) -> Outcome:
+    """A step that ran out of turns, or out of time.
+
+    Terminal and not retried: the next attempt gets the same budget, the
+    same prompt and the same model, so it would spend the same tokens to
+    stop in the same place. A person can still resolve the step through the
+    T6b review route if they disagree.
+
+    The output carries what was spent and nothing that looks like an answer.
+    **No `text`**, deliberately: the model's last words are a fragment of a
+    conversation that did not finish, and recording them under the key a
+    successful step uses would let a downstream input mapping read a
+    half-answer as the result.
+    """
+    return _measured(
+        Outcome(
+            status=DispatchStatus.FAILED,
+            output={
+                "turns": len(turns),
+                "turn_usage": _per_turn(turns),
+                "usage": _usage(turns),
+                "stop_reason": turns[-1].stop_reason.value,
+                "model": turns[-1].model,
+            },
+            error=error,
+            error_code=code,
+            retryable=False,
+        ),
+        turns,
+        plan,
+    )
+
+
+def _measured(outcome: Outcome, turns: Sequence[_Turn], plan: _TurnPlan) -> Outcome:
+    """The same outcome, carrying its turns' metric rows.
+
+    Attached on every return path that made a call, including the failures:
+    a turn that happened cost money whether or not the step succeeded.
+    """
+    if not turns:
+        return outcome
+    return replace(outcome, metrics=_turn_metrics(turns, plan))
+
+
+def _turn_metrics(turns: Sequence[_Turn], plan: _TurnPlan) -> tuple[MetricPoint, ...]:
+    """Three samples a turn: tokens in, tokens out, seconds taken.
+
+    ## Why these are not events
+
+    The criterion this discharges asked for `metric.recorded`, and that
+    event cannot reach this table. `metric` is not a key in `_REDUCERS`, so
+    the type folds into nothing - which `TelemetryRepository`'s own
+    docstring states as a decision rather than a gap: telemetry has its own
+    tables precisely so that a producer's numbers do not churn the event
+    cursor that its real events share. Emitting one would append a row to
+    `events` and leave `metric_samples` empty.
+
+    `TelemetryRepository.append_metrics` is the only writer the table has
+    ever had, and it is the one used here - the same rows, the same monthly
+    partitioning, no reducer and no second table. What is new is a second
+    *caller*: until now the only one was `IngestService.ingest_metrics`,
+    authorizing an external agent's API key.
+
+    ## The labels
+
+    Three low-cardinality facts, which is what the table's docstring asks
+    for. The execution and the step are deliberately absent: both are
+    unbounded per project, and an unbounded label set is how a metrics table
+    stops being queryable. A reader who has one execution in hand already
+    has the same numbers on the step's own output; `agent_id` is a column
+    rather than a label, filled by `resolve_agent`.
+    """
+    points: list[MetricPoint] = []
+    for turn in turns:
+        labels = {
+            "provider": plan.provider_slug,
+            "model": plan.model_id,
+            "turn": str(turn.number),
+        }
+        points.extend(
+            (
+                MetricPoint(
+                    name=INPUT_TOKENS_METRIC,
+                    value=float(turn.input_tokens),
+                    occurred_at=turn.occurred_at,
+                    unit="tokens",
+                    labels=labels,
+                ),
+                MetricPoint(
+                    name=OUTPUT_TOKENS_METRIC,
+                    value=float(turn.output_tokens),
+                    occurred_at=turn.occurred_at,
+                    unit="tokens",
+                    labels=labels,
+                ),
+                MetricPoint(
+                    name=TURN_DURATION_METRIC,
+                    value=turn.seconds,
+                    occurred_at=turn.occurred_at,
+                    unit="seconds",
+                    labels=labels,
+                ),
+            )
+        )
+    return tuple(points)
+
+
+async def _record_metrics(work: UnitOfWork, claimed: ClaimedDispatch, outcome: Outcome) -> None:
+    """Write this attempt's turn metrics, in the caller's transaction.
+
+    The caller is `report`, inside the transaction that settles the dispatch
+    and - where there is one - appends the step event, so a cost row cannot
+    survive an outcome that was rolled back and the step event cannot be
+    appended without its cost rows.
+
+    The agent is resolved the same way ingest resolves one, by key, so the
+    `agent_id` column means the same thing whoever wrote the row. An agent
+    that has since been renamed resolves to nothing and the sample is kept
+    without an id, which is `resolve_agent`'s existing behaviour rather than
+    a decision taken here.
+    """
+    if not outcome.metrics:
+        return
+    scope = TenantScope(claimed.workspace_id, claimed.project_id)
+    telemetry = work.telemetry(scope)
+    refs = await telemetry.resolve_agent(str(claimed.instruction.get("agent_key") or ""))
+    await telemetry.append_metrics(outcome.metrics, refs=refs)
+
+
 async def _report_step(work: UnitOfWork, claimed: ClaimedDispatch, outcome: Outcome) -> None:
     """Append the step's outcome event and fold it.
 
@@ -853,10 +1349,12 @@ async def _report_step(work: UnitOfWork, claimed: ClaimedDispatch, outcome: Outc
 def _prompt(instruction: Mapping[str, Any]) -> str:
     """The turn's prompt, from the step's resolved input.
 
-    Deliberately simple: this release runs one user message per step. The
-    conversation loop - tool results fed back, several turns per step - is
-    T7's, and building a message history here with no caller for it would be
-    guessing at T7's shape.
+    Deliberately simple, and still one message: this is the *first* message
+    of the loop `_managed_agent_turn` now runs, and the only one anything
+    can derive from the step's input. Later messages are the model's own
+    answer and the refusal that goes back to it; tool results fed back as
+    messages are T7b's, which is also where the shape `Message` would need
+    in order to carry one belongs.
     """
     raw = instruction.get("input")
     if isinstance(raw, Mapping) and raw:

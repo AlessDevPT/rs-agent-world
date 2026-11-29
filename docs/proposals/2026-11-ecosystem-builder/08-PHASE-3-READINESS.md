@@ -660,6 +660,22 @@ Resolve, validate **every** resolved address, pin the connection to it, no redir
 > are now **T7b**, below. The alternative was marking them "not applicable until T10",
 > which is how a deferred criterion stops being read. The turn loop itself stays in
 > Phase 3.
+>
+> **Both remaining criteria pass as of 2026-11-29**, the second of them amended. The loop
+> is in `services/dispatch.py`, the budgets in `tests/unit/test_turn_budget.py` and the
+> behaviour in `tests/integration/test_turn_loop.py`.
+>
+> **Three things these two ticks do not cover**, stated so they are not read into them.
+> **The loop cannot turn twice in this release.** It continues on one condition - the
+> model answering `tool_use` - and `tools` is never set on the request, because tool
+> execution is T7b's. So both budgets are *enforced and tested* and neither is reached by
+> a published workflow; the tests get a second turn from a fake provider asking for a
+> tool unprompted. **A managed agent writes no run trace.** `runs` and `run_steps` fold
+> correctly, but every `run.*` event in the codebase is emitted by the ingest API, and a
+> managed dispatch has no `SubjectKind.RUN` subject to emit one against - so the live
+> criterion's "writes a run trace" needs that subject decided before it can be met, which
+> is a question about the protocol rather than about a key. **`tool.denied` stays in
+> T7b** for the same missing subject, on top of there being no tool to deny.
 
 **Acceptance**
 - [ ] `POST /v1/workflows/{id}/run` on a one-step workflow calls a real provider, writes a
@@ -667,21 +683,60 @@ Resolve, validate **every** resolved address, pin the connection to it, no redir
       *Needs an `ANTHROPIC_API_KEY` and a person, not code:
       `apps/api/scripts/live_provider_smoke.py` is the check, kept out of the suite so CI
       keeps reporting zero skips.*
-- [ ] `max_turns` and the wall clock both terminate the loop.
-      *Neither exists: no `max_turns`, `wall_clock` or `turn_limit` anywhere in
-      `apps/api/`. `services/dispatch.py` performs one model call per step and says the
-      conversation loop is this task's.*
-- [ ] Token counts and durations land in `metric_samples` through the existing metric events
-      — no new plumbing.
-      *The plumbing really does exist: `metric.recorded` is in
-      `domain/protocol/taxonomy.py` and `metric_samples` is a table. Usage is already
-      captured into the step output; what is missing is a dispatch that emits the event.*
+- [x] `max_turns` and the wall clock both terminate the loop, independently.
+      **Met 2026-11-29.** `_managed_agent_turn` carries `messages` through a bounded loop.
+      `DEFAULT_MAX_TURNS = 4` settles the step `failed` with `turn_budget_exhausted`; the
+      wall clock settles it with `turn_wall_clock_exhausted`. Neither is retried - the
+      next attempt gets the same budget, prompt and model, so it would stop in the same
+      place. `test_turn_loop.py` reaches each with the other left generous, which is what
+      makes them two bounds rather than one with two names, and the wall-clock test reads
+      an injected clock rather than sleeping.
+      **The budget is derived, not chosen.** `wall_clock_for` is
+      `lease - one call - 15s of reporting margin`, which is 75s against the deployed
+      defaults, and `StepRunner` refuses a pairing that does not fit - the 90s budget that
+      looks safe under a 120s lease is not, because 90 + 30 *is* 120 and leaves the report
+      outside the lease. At run time the loop takes the tighter of that budget and
+      `ClaimedDispatch.leased_until`, so a shorter lease is respected too. One call is
+      genuinely bounded now: `EgressPolicy.total_timeout_seconds` reaches httpx as a
+      *per-phase* timeout, so a trickling response reset it and nothing bounded a call at
+      all; the loop imposes the same number as a real deadline and classifies a call cut
+      off by it exactly as the adapter classifies a read timeout.
+- [x] Token counts and durations land in `metric_samples` — **criterion amended
+      2026-11-29**: through `TelemetryRepository.append_metrics`, not through the existing
+      metric events.
+      **Met 2026-11-29.** Three samples a turn - `managed_turn.input_tokens`,
+      `managed_turn.output_tokens`, `managed_turn.duration_seconds`, labelled with
+      provider, model and turn number - written by `DispatchWorker.report` in the one
+      transaction that also settles the dispatch and appends the step event. Proved by
+      breaking the half that runs second: `test_turn_loop.py` makes the step event's
+      append raise and asserts the samples are gone with it.
+      **Why amended.** The criterion asked for the one route that cannot work. `metric` is
+      not a key in `_REDUCERS`, so a `metric.recorded` event appends a row to `events` and
+      changes nothing else - a decision `TelemetryRepository`'s own docstring states, not a
+      gap: telemetry has its own tables precisely so a producer's numbers do not churn the
+      event cursor its real events share. "No new plumbing" is honoured where it can be -
+      the same table, the same monthly partitions, the same single writer, no reducer and
+      no new table - and what is new is a second *caller*, the worker beside
+      `IngestService.ingest_metrics`. The amendment is recorded here, at the box in
+      `04-ROADMAP-AND-MVP.md` and in `docs/STATUS.md`, and **has no P-number**: the
+      earlier amendments of this kind (P1, P7) were taken at a reconciliation that
+      produced a decision record, and this one was taken while implementing. If it wants
+      one, it belongs in `07-DECISION-RECORD.md` §6 as a product-owner decision rather
+      than as a number this task assigned itself.
 
 ### T7b — Tool turns  *(Phase 3a, with T10)*
 
 > **Moved here from T7 on 2026-11-20 (P2).** Every criterion below needs a tool call to
 > exist. `tool.denied` appears today only in API docstrings and `domain/entities.py` and
 > is never emitted, because nothing can invoke a tool.
+>
+> **Two things arrived in this bucket on 2026-11-29**, when T7a built the loop around
+> them. The loop *does* reach a `tool_use` answer and feeds a refusal back as a user
+> message - but it emits no `tool.denied`, because that event needs a `SubjectKind.RUN`
+> subject and a managed dispatch has none; and the history it rebuilds is lossy, because
+> `Message` is a role and a string with nowhere to put the tool request or a result keyed
+> to it. So the second criterion below needs the subject *and* a wider message type, not
+> only a tool to deny. A managed agent's **run trace** waits on the same subject.
 
 **Acceptance**
 - [ ] Tool grants are checked **at call time**: a grant revoked mid-run takes effect on the

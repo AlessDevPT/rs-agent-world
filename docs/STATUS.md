@@ -27,7 +27,7 @@
 | **Phase 0** Foundations | ✅ complete | monorepo, compose stack, CI, green from a fresh clone |
 | **Phase 1** Tenancy and auth | ✅ complete | Supabase JWT, workspaces, members, roles, API keys, RLS |
 | **Phase 2** Core model and protocol | ✅ complete | 30 tables, 26 migrations, event sourcing, replay, outbox. 13 of 14 ledger criteria met, the 14th untestable until Phase 7 |
-| **Phase 3** Execution core + island skeleton | 🟡 **Track A mostly done, Track B not started** | Phase 3 is T0–T8 + T13. **30 of 38 ledger boxes ticked**: the 13 of the 2026-11-20 reconciliation, R1-R14 with the realtime spine on 2026-11-26, and T13's three on 2026-11-28. Open: T7a's turn loop, T8's `on_failure = 'fail'`, all four island boxes, the `world/nodes` read API, and the live provider call — which T13 did not close and now covers two providers |
+| **Phase 3** Execution core + island skeleton | 🟡 **Track A mostly done, Track B not started** | Phase 3 is T0–T8 + T13. **32 of 38 ledger boxes ticked**: the 13 of the 2026-11-20 reconciliation, R1-R14 with the realtime spine on 2026-11-26, T13's three on 2026-11-28, and T7a's two on 2026-11-29 — the second of those amended, because the event route it named folds into nothing. Open: T8's `on_failure = 'fail'`, all four island boxes, the `world/nodes` read API, and the live provider call — which T13 did not close, which now covers two providers, and which also wants a run trace a managed agent has no subject to write |
 | **Phase 3a** Approvals, MCP tools, dispatchable agents | ⬜ not started | until it lands, consequential actions are refused at publish rather than gated |
 | **Phase 4** Vertical slice → M1 | 🟡 **partly built early** | multi-step, delegation, `agent.test` and `execution.cancel` all exist; its real remainder is the island's I2 and the builder prototype |
 | **Phases 5–11** | ⬜ not started | real workflows, approvals/tools/integrations, external agents, full workspace, full island, complete builder, hardening |
@@ -122,10 +122,11 @@ every loop a developer needs (`npm run dev`, `test`, `lint`, `typecheck`, `verif
 
 ## 3. What is not done
 
-### 3.1 Phase 3, Track A — two items
+### 3.1 Phase 3, Track A — one item
 
-> **Re-characterised 2026-11-20**; the first item closed on **2026-11-26** and the second
-> on **2026-11-28**. The edition before that listed four items as though they were
+> **Re-characterised 2026-11-20**; the first item closed on **2026-11-26**, the second on
+> **2026-11-28** and the third on **2026-11-29**, leaving T8's `on_failure` and the
+> fifth item below. The edition before that listed four items as though they were
 > comparable. They are not: one was a week of work with no code and, until 2026-11-20, no
 > acceptance criteria either; one is two days; and T8 turned out to be seven-ninths done
 > once it was measured against its own criteria. Sizes below are the point of the list.
@@ -140,7 +141,7 @@ every loop a developer needs (`npm run dev`, `test`, `lint`, `typecheck`, `verif
    publisher runs (P10.5), R11's operational replay window, where R13 runs in CI, and the
    snapshot's isolation level - are answered in
    `docs/proposals/2026-11-ecosystem-builder/21-M5-REALTIME-SPINE.md`. **It does not close
-   the phase**: the two items below and steps 7-9 remain.
+   the phase**: the items below and steps 7-9 remain.
 2. ~~**The OpenAI-compatible provider (T13).**~~ **Done, 2026-11-28.**
    `infra/providers/` holds `base.py`, `anthropic.py`, `openai_compatible.py` and
    `registry.py`, and `registry.available()` serves `anthropic` and `openai`. The shared
@@ -152,12 +153,23 @@ every loop a developer needs (`npm run dev`, `test`, `lint`, `typecheck`, `verif
    reached a real OpenAI-compatible server, and a self-hosted one is unreachable in
    deployment while `EgressPolicy()` blocks loopback and RFC 1918 with nothing configuring
    otherwise (`workers/worker.py` says so itself).
-3. **T7a, the managed-agent turn loop — in scope and untouched.** One model call per step
-   is what exists; `services/dispatch.py` says so itself. No `max_turns`, no wall clock,
-   and no token counts or durations reaching `metric_samples` — though `metric.recorded`
-   and the table both exist, so that half is emission, not plumbing. **T7's three tool
-   criteria are no longer here:** they became T7b in Phase 3a with T10 (P2), because a
-   `tool_call` step cannot be published until a `tools` table exists.
+3. ~~**T7a, the managed-agent turn loop.**~~ **Done 2026-11-29, one criterion amended.**
+   `_managed_agent_turn` is a bounded loop carrying its messages. `DEFAULT_MAX_TURNS = 4`
+   and a wall clock derived from the lease (`wall_clock_for`: lease − one call − 15s of
+   margin, so 75s) each end a step with their own non-retryable error code, and
+   `StepRunner` refuses a budget that cannot be reported inside the lease. Each turn's
+   tokens and duration reach `metric_samples` through
+   `TelemetryRepository.append_metrics`, in the transaction that appends the step event.
+   **The metric criterion was amended rather than implemented**: it asked for
+   `metric.recorded`, and `metric` is not a namespace the reducers dispatch on, so that
+   event could only ever have appended a row to `events` — which
+   `TelemetryRepository`'s docstring states as a decision. **What the loop cannot do
+   yet:** turn twice. It continues only when a model answers `tool_use`, and no tool is
+   offered, so the budgets are enforced and tested rather than exercised; `tool.denied`
+   and a managed agent's run trace both wait on a `SubjectKind.RUN` subject a managed
+   dispatch does not have. **T7's three tool criteria are no longer here:** they became
+   T7b in Phase 3a with T10 (P2), because a `tool_call` step cannot be published until a
+   `tools` table exists.
 4. **T8 — seven of nine met; what is left is `on_failure = 'fail'`.** Retries, the
    classification gate, bounded jittered backoff, uncertain outcomes and the review queue
    are all built and all now ticked in `08-PHASE-3-READINESS.md`, each naming its test.
@@ -257,11 +269,11 @@ agent branch, the unasserted bearer token, the `{}` passed as `nextConfig`, and 
 | **2** | Write the gateway's acceptance criteria | done — R1-R14 | the largest open item in the phase can be ticked at all |
 | **3** | The realtime spine: event bus, `ws-ticket`, gateway | done — 2026-11-26 | R1-R14 pass, including R13 on two processes over the `redis` bus |
 | **4** | T13: extract the conformance suite, add the OpenAI-compatible provider | done — 2026-11-28 | its three boxes are ticked, each naming its test: one parametrised suite over both, no import outside `infra/providers/`, and one published workflow run through both. **The live call is step 9's, not this step's** |
-| **5** | T7a: the turn loop, `max_turns`, the wall clock, metric emission | ~1 week | a step takes several turns under a budget and a wall clock, and token counts reach `metric_samples` through `metric.recorded` |
+| **5** | T7a: the turn loop, `max_turns`, the wall clock, metric emission | done — 2026-11-29 | both budgets terminate a step independently, each with its own error code, and every turn's tokens and duration reach `metric_samples` through `append_metrics` — not through `metric.recorded`, which folds into nothing, so that criterion was amended. **The loop cannot turn twice until a tool is offered** (T7b/T10): the budgets are enforced and tested, not exercised |
 | **6** | T8: `on_failure = 'fail'` | ~½ session | a dead dispatch applies `fail`, asserted; `continue` and `route` are Phase 5's |
 | **7** | The `world/nodes` read API | ~1 session | placements and the layout are readable at `viewer`, and `test_world_separation.py` still passes |
 | **8** | Island skeleton I1 | ~1 week | the four island boxes pass: real agents from `world_nodes`, status equal to the REST view and arriving as a delta, `offline` shuttered, and `world/phaser/` deletable with both suites green. **Needed 3, which is done; still needs 7** |
-| **9** | The live provider smoke run | minutes, once a key exists | `scripts/live_provider_smoke.py` passes against the real API. Needs an `ANTHROPIC_API_KEY`, not code. **Two providers now, and the script covers one**: it builds `anthropic.SLUG`, so a live call through the OpenAI-compatible adapter needs a key *and* a few lines. A self-hosted target needs more than a key — `EgressPolicy()` blocks loopback and RFC 1918 and has no setting wired to allow them |
+| **9** | The live provider smoke run | minutes once a key exists, plus a decision | `scripts/live_provider_smoke.py` passes against the real API. Needs an `ANTHROPIC_API_KEY`, not code — but the criterion also says *"writes a run trace"*, and a managed dispatch has no `SubjectKind.RUN` subject to emit `run.*` against, so that half needs a protocol decision rather than a key. **Two providers now, and the script covers one**: it builds `anthropic.SLUG`, so a live call through the OpenAI-compatible adapter needs a key *and* a few lines. A self-hosted target needs more than a key — `EgressPolicy()` blocks loopback and RFC 1918 and has no setting wired to allow them |
 | **10** | Reconcile the ledger and declare Phase 3 closed | ~½ session | all 38 boxes are ticked or recorded as wrong, with a named test each |
 
 **Why this order.** The spine comes before the island because the island's statuses are
@@ -300,20 +312,23 @@ open item in the phase is closed and six steps are still open behind it.
 
 Phase 3 is T0–T8 and T13. Its ledger carries **38 boxes** after the 2026-11-20
 reconciliation — the original 17, plus R1-R14 for the gateway, six for T7a/T8/T13, and
-one tightening the island's status claim. **30 are ticked**: 13 at that
-reconciliation, R1-R14 on 2026-11-26 when the realtime spine landed, and T13's three on
-2026-11-28 when the second provider did.
+one tightening the island's status claim. **32 are ticked**: 13 at that
+reconciliation, R1-R14 on 2026-11-26 when the realtime spine landed, T13's three on
+2026-11-28 when the second provider did, and T7a's two on 2026-11-29 when the turn loop
+did — one of those amended, which is recorded at the box rather than counted as met on
+its original wording.
 
-**Closing the phase means closing the 8 that remain**, and four of them are Track B. The previous edition of this section said
+**Closing the phase means closing the 6 that remain**, and four of them are Track B. The previous edition of this section said
 *"to declare Phase 3 complete: N2 → N3 → N4, then N1"*, which was wrong: completing all
 four of those leaves the island boxes untouched, so the ledger still could not be ticked.
 The sequence in §5 is the corrected one.
 
 **The spine is necessary and not sufficient**, and 2026-11-26 is where that sentence
 earned itself: the largest open item in the phase closed and eleven boxes were still open
-behind it. Step 4 closed T13's three on 2026-11-28 and left eight; steps 5 and 6 leave T7a
-and T8, step 8 - the island - needed step 3 and still needs step 7's `world/nodes` read
-API, and step 9 needs a person with an API key.
+behind it. Step 4 closed T13's three on 2026-11-28 and left eight; step 5 closed T7a's
+two on 2026-11-29 and left six; step 6 leaves T8, step 8 - the island - needed step 3 and
+still needs step 7's `world/nodes` read API, and step 9 needs a person with an API key and
+a decision about the run trace a managed agent cannot yet write.
 
 **No criterion carries into Phase 4 (P8).** Four of Phase 4's own acceptance criteria
 depend on live deltas — *"every status change arriving over the WebSocket from a real
