@@ -27,7 +27,7 @@
 | **Phase 0** Foundations | ✅ complete | monorepo, compose stack, CI, green from a fresh clone |
 | **Phase 1** Tenancy and auth | ✅ complete | Supabase JWT, workspaces, members, roles, API keys, RLS |
 | **Phase 2** Core model and protocol | ✅ complete | 30 tables, 26 migrations, event sourcing, replay, outbox. 13 of 14 ledger criteria met, the 14th untestable until Phase 7 |
-| **Phase 3** Execution core + island skeleton | 🟡 **Track A mostly done, Track B not started** | Phase 3 is T0–T8 + T13. **32 of 38 ledger boxes ticked**: the 13 of the 2026-11-20 reconciliation, R1-R14 with the realtime spine on 2026-11-26, T13's three on 2026-11-28, and T7a's two on 2026-11-29 — the second of those amended, because the event route it named folds into nothing. Open: T8's `on_failure = 'fail'`, all four island boxes, the `world/nodes` read API, and the live provider call — which T13 did not close, which now covers two providers, and which also wants a run trace a managed agent has no subject to write |
+| **Phase 3** Execution core + island skeleton | 🟡 **Track A mostly done, Track B not started** | Phase 3 is T0–T8 + T13. **32 of 38 ledger boxes ticked**: the 13 of the 2026-11-20 reconciliation, R1-R14 with the realtime spine on 2026-11-26, T13's three on 2026-11-28, and T7a's two on 2026-11-29 — the second of those amended, because the event route it named folds into nothing. Open: T8's `on_failure = 'fail'`, all four island boxes, the `world/nodes` read API, and the live provider call — which T13 did not close, which now covers two providers, and which also wants a run trace no managed dispatch creates a `runs` row for |
 | **Phase 3a** Approvals, MCP tools, dispatchable agents | ⬜ not started | until it lands, consequential actions are refused at publish rather than gated |
 | **Phase 4** Vertical slice → M1 | 🟡 **partly built early** | multi-step, delegation, `agent.test` and `execution.cancel` all exist; its real remainder is the island's I2 and the builder prototype |
 | **Phases 5–11** | ⬜ not started | real workflows, approvals/tools/integrations, external agents, full workspace, full island, complete builder, hardening |
@@ -166,10 +166,12 @@ every loop a developer needs (`npm run dev`, `test`, `lint`, `typecheck`, `verif
    `TelemetryRepository`'s docstring states as a decision. **What the loop cannot do
    yet:** turn twice. It continues only when a model answers `tool_use`, and no tool is
    offered, so the budgets are enforced and tested rather than exercised; `tool.denied`
-   and a managed agent's run trace both wait on a `SubjectKind.RUN` subject a managed
-   dispatch does not have. **T7's three tool criteria are no longer here:** they became
-   T7b in Phase 3a with T10 (P2), because a `tool_call` step cannot be published until a
-   `tools` table exists.
+   and a managed agent's run trace both wait on a `runs` row nothing creates for a managed
+   dispatch - not on a `SubjectKind.RUN` subject, which the taxonomy does not require
+   (corrected 2026-11-29). **T7's three tool criteria are no longer here:** they became
+   T7b in Phase 3a with T10 (P2), because a managed agent is offered no tool - nothing
+   builds a `ToolDefinition`. **T7b's first criterion is met as of 2026-11-29**: a
+   call-time grant gate, re-read per tool per turn, over a call nothing can execute.
 4. **T8 — seven of nine met; what is left is `on_failure = 'fail'`.** Retries, the
    classification gate, bounded jittered backoff, uncertain outcomes and the review queue
    are all built and all now ticked in `08-PHASE-3-READINESS.md`, each naming its test.

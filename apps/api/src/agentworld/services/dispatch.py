@@ -53,6 +53,7 @@ from agentworld.domain.enums import (
     StepStatus,
 )
 from agentworld.domain.errors import ConflictError, NotFoundError
+from agentworld.domain.orchestration.tool_authorization import ToolAuthorization
 from agentworld.domain.protocol import PROTOCOL_VERSION, parse_envelope
 from agentworld.domain.reducers import fold
 from agentworld.infra.logging import get_logger
@@ -76,6 +77,7 @@ from agentworld.repositories.events import MetricPoint
 from agentworld.repositories.unit_of_work import UnitOfWork, UnitOfWorkFactory
 from agentworld.services.credentials import CredentialService
 from agentworld.services.executions import ExecutionService
+from agentworld.services.tool_gate import ToolGate
 
 log = get_logger(__name__)
 
@@ -140,6 +142,24 @@ TOOL_USE_UNAVAILABLE = (
     "request and nothing can be executed on your behalf, so this is not a "
     "failure you should retry. Answer with text, using only what you already "
     "have, or say plainly that you cannot."
+)
+
+#: What goes back when the model asked for a tool. **One sentence for every
+#: outcome**, naming the tools and nothing else: not which clause refused,
+#: and not whether the call was refused at all rather than authorized and
+#: unexecutable. Two messages would have been more informative and would
+#: also have been an oracle - ask for a name, read which sentence comes
+#: back, learn whether a grant exists. Which of them happened is in the log
+#: line and, for a refusal, in the `audit_log` row, where the reader is an
+#: operator rather than the thing that chose the name.
+TOOL_CALL_NOT_PERFORMED = (
+    "No tool call was performed and nothing was executed on your behalf, so this is "
+    "not a failure you should retry. Not performed: "
+)
+
+#: The way out, and the same sentence `TOOL_USE_UNAVAILABLE` ends on.
+ANSWER_WITH_TEXT = (
+    "Answer with text, using only what you already have, or say plainly that you cannot."
 )
 
 #: The three samples a turn produces. Names are dotted and lower case like
@@ -301,6 +321,9 @@ class StepRunner:
         self._max_turns = max_turns
         self._wall_clock_seconds = budget
         self._now = now
+        #: Built here rather than taken as an argument, so that no
+        #: construction site can produce a runner that cannot refuse.
+        self._gate = ToolGate(factory)
 
     async def perform(self, claimed: ClaimedDispatch) -> Outcome:
         """Do the work, and never raise.
@@ -375,21 +398,25 @@ class StepRunner:
         only one here.
 
         **Which means that in this release the loop runs exactly once per
-        step.** `tools` is never set on the request, because tool execution,
-        the grant check and `tool.denied` are T7b's, and `advance()` cannot
-        publish a `tool_call` step until a `tools` table exists. A model
-        offered nothing cannot ask for a tool. So both budgets below are
-        enforced and tested, and neither is exercised by a published
-        workflow - stated rather than left to be discovered, because a
-        budget nothing has ever reached is a budget nobody should assume
-        works.
+        step.** `tools` is never set on the request, because nothing here
+        builds a `ToolDefinition` - there is no tool registry, no MCP client
+        and no builtin - and a model offered nothing cannot ask for a tool.
+        So both budgets below are enforced and tested, and neither is
+        exercised by a published workflow: stated rather than left to be
+        discovered, because a budget nothing has ever reached is a budget
+        nobody should assume works.
 
-        When a tool *is* asked for, the refusal goes back as a user message
-        and no tool result is invented. The reconstructed history is lossy
-        by construction: `Message` is a role and a string, with nowhere to
-        put the tool request itself or a result keyed to it, so the model
-        cannot be shown what it asked for. That is the second reason the
-        real continuation is T7b's rather than this task's.
+        When a tool *is* asked for, `ToolGate` decides it before anything
+        could act on it and no tool result is invented. **The grant check is
+        real code on this path** - T7b's first slice, re-read on every turn -
+        though in this release it only ever decides about a call that could
+        not have run either way, for the reason just above: it is an
+        authorization gate, not execution enforcement. What remains T7b's and
+        T10's is execution itself, `tool.denied`, and redaction of arguments
+        and results in events. The reconstructed history is lossy by
+        construction: `Message` is a role and a string, with nowhere to put
+        the tool request itself or a result keyed to it, so the model cannot
+        be shown what it asked for.
 
         ## The two budgets
 
@@ -558,7 +585,20 @@ class StepRunner:
             # one. The refusal always goes back.
             if completion.text.strip():
                 messages.append(Message(role=Role.ASSISTANT, content=completion.text))
-            messages.append(Message(role=Role.USER, content=TOOL_USE_UNAVAILABLE))
+
+            # The gate, before anything could act on the request rather than
+            # beside it, and re-reading the grants on every turn: a grant
+            # disabled between turn one and turn two is refused on turn two.
+            # Nothing executes either way in this release, so what the
+            # decision changes today is what the model is told and what an
+            # operator can read afterwards. What it changes tomorrow is that
+            # an executor has one place to be.
+            decisions = await self._gate.decide_all(
+                claimed,
+                agent_id=plan.agent_id,
+                tool_names=[call.name for call in completion.tool_calls],
+            )
+            messages.append(Message(role=Role.USER, content=_tool_refusal(decisions)))
 
         return _exhausted(
             code=TURN_BUDGET_EXHAUSTED,
@@ -616,6 +656,7 @@ class StepRunner:
         )
         parameters = dict(profile.parameters)
         return _TurnPlan(
+            agent_id=agent.id,
             provider_slug=profile.provider_slug,
             model_id=profile.model_id,
             api_key=api_key,
@@ -632,6 +673,10 @@ class StepRunner:
 
 @dataclass(frozen=True, slots=True)
 class _TurnPlan:
+    #: The agent the turn is for, by id rather than by key: the key came from
+    #: the instruction and is what resolved this row, while the gate needs
+    #: the identity a grant is actually written against.
+    agent_id: UUID
     provider_slug: str
     model_id: str
     api_key: str
@@ -1344,6 +1389,28 @@ async def _report_step(work: UnitOfWork, claimed: ClaimedDispatch, outcome: Outc
     )
     for mutation in fold(envelope):
         await derived.apply(mutation, event_id=event_id)
+
+
+def _tool_refusal(decisions: Sequence[ToolAuthorization]) -> str:
+    """The user message that goes back when the model asks for a tool.
+
+    Composed from the gate's decisions, which never read the arguments the
+    model sent - the tool's name is a lookup key and the grant is the
+    authority - so there is nothing in here to redact.
+
+    A `tool_use` answer naming no call at all gets the older message: a
+    provider should not send one, this code does not assume it will not, and
+    nothing was refused because nothing was asked for.
+
+    One sentence whatever the decisions were - see `TOOL_CALL_NOT_PERFORMED`.
+    The model learns that nothing happened and which names it asked for,
+    which it already knew.
+    """
+    if not decisions:
+        return TOOL_USE_UNAVAILABLE
+
+    named = ", ".join(decision.tool_name for decision in decisions)
+    return f"{TOOL_CALL_NOT_PERFORMED}{named}. {ANSWER_WITH_TEXT}"
 
 
 def _prompt(instruction: Mapping[str, Any]) -> str:

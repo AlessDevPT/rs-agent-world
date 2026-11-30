@@ -655,9 +655,11 @@ Resolve, validate **every** resolved address, pin the connection to it, no redir
 ### T7a — The managed agent turn
 
 > **Split out of T7 on 2026-11-20 (P2).** Three of T7's six criteria needed tool
-> execution, which is T10's, and a `tool_call` step cannot be published at all until a
-> `tools` table exists - `workflow_steps.tool_call_needs_tool` requires a `tool_id`. They
-> are now **T7b**, below. The alternative was marking them "not applicable until T10",
+> execution, which is T10's. They are now **T7b**, below. *The `tools`-table rule cited
+> at the time - `workflow_steps.tool_call_needs_tool` requires a `tool_id` - is true of a
+> `tool_call` **step** and not of a managed agent's tool call, which needs only a
+> `ToolDefinition` nothing builds; corrected 2026-11-29, and it does not change where the
+> three criteria sit.* The alternative was marking them "not applicable until T10",
 > which is how a deferred criterion stops being read. The turn loop itself stays in
 > Phase 3.
 >
@@ -671,11 +673,12 @@ Resolve, validate **every** resolved address, pin the connection to it, no redir
 > execution is T7b's. So both budgets are *enforced and tested* and neither is reached by
 > a published workflow; the tests get a second turn from a fake provider asking for a
 > tool unprompted. **A managed agent writes no run trace.** `runs` and `run_steps` fold
-> correctly, but every `run.*` event in the codebase is emitted by the ingest API, and a
-> managed dispatch has no `SubjectKind.RUN` subject to emit one against - so the live
-> criterion's "writes a run trace" needs that subject decided before it can be met, which
+> correctly, but every `run.*` event in the codebase is emitted by the ingest API and
+> nothing creates a `runs` **row** for a managed dispatch - so the live criterion's
+> "writes a run trace" needs a managed run's identity decided before it can be met, which
 > is a question about the protocol rather than about a key. **`tool.denied` stays in
-> T7b** for the same missing subject, on top of there being no tool to deny.
+> T7b** for the same missing row - *not* for a missing `SubjectKind.RUN` subject, which is
+> what this paragraph said until 2026-11-29; the correction is under T7b below.
 
 **Acceptance**
 - [ ] `POST /v1/workflows/{id}/run` on a one-step workflow calls a real provider, writes a
@@ -726,24 +729,66 @@ Resolve, validate **every** resolved address, pin the connection to it, no redir
 
 ### T7b — Tool turns  *(Phase 3a, with T10)*
 
-> **Moved here from T7 on 2026-11-20 (P2).** Every criterion below needs a tool call to
-> exist. `tool.denied` appears today only in API docstrings and `domain/entities.py` and
-> is never emitted, because nothing can invoke a tool.
+> **Moved here from T7 on 2026-11-20 (P2).** Every criterion below needed a tool call to
+> exist. **The first no longer does**: the call-time grant check landed on 2026-11-29 as
+> an authorization gate over a request that nothing in this release can execute. The other
+> two still do - `tool.denied` is emitted nowhere, and no event carries a tool's arguments
+> or results to redact.
 >
 > **Two things arrived in this bucket on 2026-11-29**, when T7a built the loop around
-> them. The loop *does* reach a `tool_use` answer and feeds a refusal back as a user
-> message - but it emits no `tool.denied`, because that event needs a `SubjectKind.RUN`
-> subject and a managed dispatch has none; and the history it rebuilds is lossy, because
-> `Message` is a role and a string with nowhere to put the tool request or a result keyed
-> to it. So the second criterion below needs the subject *and* a wider message type, not
-> only a tool to deny. A managed agent's **run trace** waits on the same subject.
+> them. The loop *does* reach a `tool_use` answer, `ToolGate` decides every tool named in
+> it, and the refusal goes back as a user message - but no `tool.denied` is emitted, and
+> the history the loop rebuilds is lossy, because `Message` is a role and a string with
+> nowhere to put the tool request or a result keyed to it. So the second criterion below
+> needs a wider message type as well as the event.
+>
+> **What `tool.denied` is actually waiting for, corrected 2026-11-29.** Not a
+> `SubjectKind.RUN` subject - `taxonomy.py` allows `TOOL_CALL` as the canonical subject of
+> every `tool.*` type. A `runs` **row**. `_tool` in `reducers/fold.py` folds only when it
+> can resolve `correlation.run_ref` (or a run subject), `_append_run` in
+> `repositories/derived.py` returns nothing unless `refs.agent_id` resolves, and nothing
+> creates a run for a managed dispatch: `run.started` is the only creator, and every
+> `run.*` and `tool.*` type is declared `Producer.AGENT`. So the open question is who owns
+> a managed run's identity - the agent the dispatch runs as, or the workflow execution -
+> not which subject kind to use. A managed agent's **run trace** waits on the same row.
 
 **Acceptance**
-- [ ] Tool grants are checked **at call time**: a grant revoked mid-run takes effect on the
+- [x] Tool grants are checked **at call time**: a grant revoked mid-run takes effect on the
       next call.
+      **Met 2026-11-29 as an authorization gate, not as execution enforcement.**
+      `ToolGate.decide` re-reads this agent's grants *and* the project's effect map in one
+      transaction, in the dispatch's own tenant scope, for every tool the model names on
+      every turn - nothing is cached across turns, calls or attempts.
+      `domain/orchestration/tool_authorization.authorize_tool_call` decides, failing
+      closed on a missing, disabled, cross-tenant, cross-project, wrong-kind, wrong-source,
+      unstated, unreadable, consequential, over-ceiling or approval-gated grant;
+      `requires_approval` refuses outright, because there is no approval workflow to defer
+      to. Disabling, revoking and re-classing a grant between two asks each change the
+      answer - the three `..._between_asks_is_seen_by_the_recheck` tests in
+      `tests/integration/test_tool_gate.py`, against a real database - and a refusal
+      leaves exactly one `tool.refused` row in `audit_log`, carrying the tool's name, the
+      refusal code and the scope, and no argument or credential.
+      **The ceiling is the dispatch's class and the floor is the project.** The gate may
+      not raise a call above `ClaimedDispatch.side_effect_class`, and it reads
+      `ConnectionRepository.tool_effects` - the same project-wide, strictest-wins
+      classification `advance()` and `validate()` classify from, now over one shared
+      `SIDE_EFFECT_RANK` - as a bound it may only tighten. So a member cannot label their
+      own grant `read` and reach a tool the project calls consequential, and the gate is
+      never laxer than the classification it preserves.
+      **What the tick does not say:** nothing executes a tool in this release - no
+      `ToolDefinition` is built and `tools` is never set on a request - so the gate only
+      ever decides about a call that could not have run either way. Execution enforcement
+      is T10's, and the two criteria below are open.
 - [ ] A tool that is not granted produces `tool.denied` and the refusal is fed back to the
       model, not raised.
+      *Half of it holds as of 2026-11-29: the refusal is fed back as a `Role.USER` message
+      and never raised, in one sentence that names the tools asked for and says nothing
+      about which of them were granted, so the model cannot read the refusal as an oracle.
+      No `tool.denied` - see above - and no wider `Message` to key a result to.*
 - [ ] Tool arguments and results are redacted in events.
+      *Nothing to redact yet: no event carries a tool's arguments or results, and the one
+      row the gate writes records a name, a refusal code and a scope. The criterion stays
+      open because it is about the event payloads T10 will produce.*
 
 ### T8 — Retries, timeouts, dead letters, uncertain outcomes
 

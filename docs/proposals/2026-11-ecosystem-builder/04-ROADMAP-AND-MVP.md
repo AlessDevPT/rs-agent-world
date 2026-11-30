@@ -363,9 +363,18 @@ The first phase where something runs, and the first where something is visible.
   **The loop cannot turn twice in this release**, since it continues only on a tool
   request and no tool is offered; the budgets are enforced and tested rather than
   exercised. The three tool criteria that used to sit beside them are **T7b** now, in
-  Phase 3a with T10 (P2), because a `tool_call` step cannot be published until a `tools`
-  table exists - and with them `tool.denied` and a managed agent's run trace, both of
-  which need a `RUN` subject that a managed dispatch does not have.
+  Phase 3a with T10 (P2), because a managed agent is offered no tool: nothing builds a
+  `ToolDefinition`. *The `tools`-table reason recorded at the time -
+  `workflow_steps.tool_call_needs_tool` requires a `tool_id` - gates a `tool_call`
+  **step** and not a managed agent's tool call; corrected 2026-11-29, and it changes
+  neither the split nor the phase.* **The first of the three landed on 2026-11-29** as an
+  authorization gate: `ToolGate` re-reads the grants, and the project's strictest
+  classification, for every tool the model names on every turn, and refuses a
+  consequential, over-ceiling or approval-gated one - over a call nothing can execute, so
+  it is a gate and not enforcement. With the other two go `tool.denied` and a managed
+  agent's run trace, which wait on a `runs` **row** for a managed dispatch, not on the
+  `RUN` subject kind named earlier: `taxonomy.py` allows `TOOL_CALL`, and what is missing
+  is the row and the question of who produces it.
 - **Open, nearly closed.** **T8 — retries, timeouts, dead letters, uncertain outcomes.**
   Seven of its nine criteria are met by T6-T6d and are now marked as such in
   `08-PHASE-3-READINESS.md`; two were amended there, and the step-timeout criterion moved
@@ -766,10 +775,12 @@ The first phase where something runs, and the first where something is visible.
 > they leave for later, recorded here so the ticks are not read as covering them.
 > **A managed agent still writes no run trace.** `runs` and `run_steps` fold correctly,
 > but every `run.*` event in the codebase comes from the ingest API, and a managed
-> dispatch has no `RUN` subject to emit one against; the live-provider box at the top of
-> this list asks for a run trace and is still open for that reason as well as for the
-> key. **`tool.denied` stays deferred to T7b** for the same missing subject, on top of
-> having no tool to deny.
+> dispatch creates no `runs` **row** to emit one against - `run.started` is the only
+> creator and every `run.*` type is declared `Producer.AGENT`; the live-provider box at
+> the top of this list asks for a run trace and is still open for that reason as well as
+> for the key. **`tool.denied` stays deferred to T7b** for the same missing row - *not*
+> for a missing `RUN` subject kind, which `taxonomy.py` does not require: it allows
+> `TOOL_CALL`. Corrected 2026-11-29; `08-PHASE-3-READINESS.md` under T7b has the detail.
 
 - [x] **`max_turns` and the wall clock both terminate the turn loop** (T7a), each on its
       own, with its own terminal error code.

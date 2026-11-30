@@ -39,6 +39,7 @@ from agentworld.domain.enums import (
     RunStatus,
     SideEffect,
 )
+from agentworld.domain.orchestration.tool_authorization import SIDE_EFFECT_RANK
 from agentworld.repositories import models as m
 from agentworld.repositories.base import ScopedRepository
 
@@ -671,6 +672,39 @@ class ConnectionRepository(ScopedRepository):
             )
         )
 
+    async def grants_for_tool(self, *, agent_id: UUID, tool_name: str) -> Sequence[Connection]:
+        """Every tool grant this agent holds for one tool, disabled included.
+
+        The read an authorization decision is taken on, which is why it is
+        not `tool_grants` above: that one answers "what could this agent
+        reach", for a validator deciding whether a drawn line is honest, and
+        it filters disabled rows out. This one answers "may this call happen,
+        now", so a disabled row has to come back - "nobody granted this" and
+        "somebody switched that grant off" are different answers, and the
+        second is the one an operator is looking for.
+
+        Nor does it filter by `source_kind`: a row whose source is not an
+        agent earns a named refusal from the policy rather than being
+        invisible here. The tool name is matched in Python because it lives
+        in `config`, a jsonb column with no index on that key, and an agent
+        holds few grants - a row count this bounded is not worth a jsonb
+        operator in a `WHERE`.
+        """
+        rows = await self._session.execute(
+            sa.select(m.Connection)
+            .where(
+                m.Connection.project_id == self.scope.require_project(),
+                m.Connection.kind == ConnectionKind.GRANT_TOOL,
+                m.Connection.source_id == agent_id,
+            )
+            # Stable, so two reads of the same rows give the same decision
+            # and the same reason: the policy reports the first refusal in
+            # this order where several grants would refuse.
+            .order_by(m.Connection.created_at, m.Connection.id)
+        )
+        grants = [_to_connection(row) for row in rows.scalars().all()]
+        return [grant for grant in grants if grant.config.get("tool_name") == tool_name]
+
     async def tool_grants(self) -> Mapping[UUID, frozenset[str]]:
         """Which tools each agent can actually reach, as validation needs them.
 
@@ -699,6 +733,20 @@ class ConnectionRepository(ScopedRepository):
         There is no `tools` table until Phase 6, so the side effect is
         recorded on the grant. The strictest wins where two grants disagree:
         a tool that is consequential anywhere is consequential.
+
+        Project-wide on purpose, and that includes disabled rows and rows
+        sourced from something other than an agent: this answers "what is
+        this tool", and a tool is its name until tools have a table. Which
+        agent may *call* it is `tool_grants` above, and whether one call may
+        happen now is `domain.orchestration.tool_authorization`, which reads
+        this map as a bound it may only raise.
+
+        The order comes from `SIDE_EFFECT_RANK` rather than a local copy, so
+        this and the authorization policy cannot disagree about which effect
+        is stricter - and a `SideEffect` member added without a rank fails
+        `tests/unit/test_tool_authorization.py` instead of raising a
+        `KeyError` in a worker, which is where this is now read on every
+        tool call.
         """
         rows = await self._session.execute(
             sa.select(m.Connection.config).where(
@@ -706,7 +754,6 @@ class ConnectionRepository(ScopedRepository):
                 m.Connection.kind == ConnectionKind.GRANT_TOOL,
             )
         )
-        ranked = {SideEffect.READ: 0, SideEffect.WRITE: 1, SideEffect.CONSEQUENTIAL: 2}
         effects: dict[str, SideEffect] = {}
         for (config,) in rows.all():
             name, raw = config.get("tool_name"), config.get("side_effect")
@@ -716,7 +763,7 @@ class ConnectionRepository(ScopedRepository):
                 effect = SideEffect(raw) if raw else SideEffect.READ
             except ValueError:
                 effect = SideEffect.READ
-            if name not in effects or ranked[effect] > ranked[effects[name]]:
+            if name not in effects or (SIDE_EFFECT_RANK[effect] > SIDE_EFFECT_RANK[effects[name]]):
                 effects[name] = effect
         return effects
 

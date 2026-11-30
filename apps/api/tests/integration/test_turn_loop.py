@@ -278,6 +278,13 @@ async def test_a_model_that_keeps_asking_for_a_tool_stops_at_the_turn_limit(
     refusal as a *user* turn - because that is the whole of what "the
     refusal is fed back" can mean when `Message` has nowhere to put a tool
     result.
+
+    **The refusal is the tool gate's since T7b's first slice**, so it names
+    the tool the model asked for: nothing granted `search` to this agent, so
+    the call was refused before anything could have acted on it.
+    `test_tool_gate.py` covers the decision; what matters here is that the
+    loop still carries one user turn back per turn and still stops at the
+    limit.
     """
     provider.body = _wants_a_tool()
     execution_id = scenario.run()
@@ -289,7 +296,9 @@ async def test_a_model_that_keeps_asking_for_a_tool_stops_at_the_turn_limit(
     second = provider.captured[1]
     assert [message["role"] for message in second["messages"]] == ["user", "assistant", "user"]
     assert second["messages"][1]["content"] == "I will need to look that up."
-    assert second["messages"][2]["content"] == dispatch_service.TOOL_USE_UNAVAILABLE
+    refusal = second["messages"][2]["content"]
+    assert refusal.startswith(dispatch_service.TOOL_CALL_NOT_PERFORMED)
+    assert "search" in refusal
 
     # Three different idempotency keys, because three different requests.
     keys = [sent["idempotency-key"] for sent in provider.requests]
