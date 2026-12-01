@@ -147,8 +147,20 @@ architecture is intended, not implemented.
 
 - Four presentation tables (`world_layouts`, `world_districts`, `world_nodes`,
   `world_routes`), all RLS-forced and tenant-isolated.
-- **No reducer, service or ingest path writes a `world_*` table.** Confirmed by search;
-  the only matches in `domain/` are enum names.
+- **No reducer, service or ingest path writes a `world_*` table.** Confirmed by search,
+  and re-confirmed on 2026-12-01: nothing under `apps/api/src/` writes one at all, which
+  is also why the read endpoint added that day answers `null` and `[]`. Every `INSERT
+  INTO world_*` in the repository is test setup written as raw SQL, in exactly three
+  files: `test_world_separation.py`, `test_world_api.py` and `test_realtime_gateway.py`.
+- **Corrected 2026-12-01.** `domain/` no longer matches only enum names. Step 7 added
+  `World`, `WorldLayout` and `WorldPlacement` to `domain/entities.py`, and four modules
+  now read `world_layouts` and `world_nodes`: `repositories/world.py`,
+  `services/world.py`, `api/v1/world.py` and `api/ws/frames.py` for the snapshot's
+  `world` key. All four are read-only. `repositories/world.py` holds every island query,
+  and the two callers of `UnitOfWork.world()` are that service and that snapshot - the
+  unit of work imports the class, as it imports every repository, but no reducer,
+  dispatch or `advance()` path calls it. That is this criterion's backend half; the
+  criterion itself is about the frontend being deletable.
 - Tests assert both directions: no presentation table carries execution state, and no
   execution table references a presentation table.
 - `test_an_agent_keeps_its_node_when_it_goes_offline_or_is_archived` and

@@ -396,6 +396,11 @@ The first phase where something runs, and the first where something is visible.
 > neither Phaser nor Zustand is in any `package.json`; the `world_nodes`,
 > `world_routes`, `world_districts` and `world_layouts` tables exist with no endpoints
 > in front of them.
+>
+> **Still true on 2026-12-01, with one exception.** `GET /v1/projects/{id}/world` now
+> reads `world_layouts` and `world_nodes` - step 7 of `docs/STATUS.md` §5. Nothing
+> writes those tables and Track B itself is untouched, so every item below is still open
+> except the minimal pages, which closed on 2026-11-20 and say so at that bullet.
 - `world/types.ts`, `projector/projectBuild` + `projectLive`, `interpreter/`, `dispatch/`,
   `phaser/`, `bridge/` — the final architecture, minimal content.
 - Static isometric grid, one sprite per `building_kind`, agents placed from `world_nodes`.
@@ -466,9 +471,13 @@ The first phase where something runs, and the first where something is visible.
       `test_no_vendor_is_named_outside_the_provider_package`.
       **Open.** Track B has not started: `apps/web/world/` holds a README and no code.
       The realtime spine (R1-R14) it needs **landed on 2026-11-26**, including the
-      `agents` channel its statuses arrive on; what it still needs is the `world/nodes`
-      read API, which does not exist - no route under `api/` matches `world`, and the
-      snapshot's `world` key is present and empty for that reason.
+      `agents` channel its statuses arrive on, and the `world/nodes` read API **landed
+      on 2026-12-01** - `GET /v1/projects/{id}/world`, which is also what the snapshot's
+      `world` key now carries. What is missing is no longer a route but the rows:
+      nothing writes `world_nodes`, so "placed from `world_nodes`" has nothing to place
+      until either the write routes come forward from I2 or the specified autolayout
+      gets built - `02-DATABASE.md` §6 places a node **when an agent registers**, which
+      is where a writer belongs, and not on project creation.
 - [ ] Each rendered status **equals** the status the REST view reports for that agent, and
       a change arrives as a delta with no reload.
       **Open. Added 2026-11-20.** The box above says "with their real statuses", which a
@@ -596,8 +605,11 @@ The first phase where something runs, and the first where something is visible.
       **Passes.** `tests/integration/test_realtime_gateway.py`:
       `test_r5_the_first_frame_is_a_snapshot_with_a_cursor` and
       `test_r5_the_snapshot_cursor_is_the_projects_latest_seq`. `integrations` and
-      `approvals` are present and empty because neither table exists yet, and `world` is
-      empty because the `world/nodes` read API is step 7 and owns that view model.
+      `approvals` are present and empty because neither table exists yet. `world` was
+      empty for a different reason - step 7 owned that view model - and **as of
+      2026-12-01 it carries it**: `test_the_snapshot_world_key_equals_the_rest_body`
+      asserts the key equals `GET /v1/projects/{id}/world`. The key's *shape* did not
+      change, which is why R5's own two tests held across that commit.
 - [x] **R6 — Snapshot-then-delta loses nothing and repeats nothing.** Mutate during the
       handshake; the entity appears **exactly once** across the snapshot and the deltas
       that follow it.
@@ -1287,7 +1299,7 @@ Hard dependencies, the ones that cannot be reordered:
 |------------|-----|
 | B needs A's model and WebSocket | the island renders real objects from the first commit; there is no mock path |
 | I1 needs the realtime spine (R1-R14) | the island's statuses are deltas and R14 forbids a mock path, so the feed exists before the first sprite |
-| I1 needs a `world/nodes` read API | placements are rows in `world_nodes` and no route under `api/` matches `world` |
+| I1 needs a `world/nodes` read API | placements are rows in `world_nodes`. **Satisfied 2026-12-01** by `GET /v1/projects/{id}/world`. What I1 needs next is a *writer* for those rows: `02-DATABASE.md` §6 and `03-API-AND-FRONTEND.md` §5 specify autolayout placing a node when an agent registers, nothing implements it, and this table never listed it |
 | C needs A's definition CRUD and `validate` | the builder is a client of the ordinary services and must not propose what cannot run |
 | C's preview needs B's I2 | a plan shown as a diagram needs a diagram to show it on; without I2 the prototype falls back to the list view, which is a usable degradation |
 | Phase 8 before Phase 9 | the plain workspace must be proved usable before the island gets its polish, or the island becomes load-bearing |
