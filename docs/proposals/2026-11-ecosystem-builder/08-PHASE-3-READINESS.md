@@ -795,7 +795,8 @@ Resolve, validate **every** resolved address, pin the connection to it, no redir
 > **Reconciled 2026-11-20.** Six of these nine were already met by T6-T6d and had never
 > been marked; two were amended because the criterion asked for something the design
 > deliberately does not do, and one moved to T11. Every tick names the test that earns
-> it. **What is left of T8 in Phase 3 is `on_failure = 'fail'` and nothing else.**
+> it. **What was left of T8 in Phase 3 was `on_failure = 'fail'` and nothing else; it
+> landed on 2026-11-30 and T8 is closed for this phase.**
 
 **Acceptance**
 - [x] A 429 then success: **one step, two attempts, one output**.
@@ -829,13 +830,42 @@ Resolve, validate **every** resolved address, pin the connection to it, no redir
       `max_attempts = 1`", which presumes one can exist; `advance()` emits no decision
       whose `side_effect_class` is consequential, so none can until approvals land. The
       `max_attempts` default moves to **Phase 3a** with them.)*
-- [ ] **A dead dispatch always resolves its step** — `step_failed` is emitted, and
+- [x] **A dead dispatch always resolves its step** — `step_failed` is emitted, and
       `on_failure = 'fail'` applies.
-      **Half met, and the open half is the whole of T8's remaining Phase 3 work.** The
-      settle path writes the terminal status and the step event
-      (`services/dispatch.py`). `on_failure` is read by nothing:
-      `ON_FAILURE = ("fail", "continue", "route")` in `repositories/models.py`, a
-      `on_failure_is_known` check constraint, and one schema test.
+      **Met 2026-11-30, as a validated invariant rather than as a policy branch.**
+      `on_failure` is now read: `definition_for_execution` carries the authored value onto
+      `StepDefinition`, `validate` refuses anything but `fail` with
+      `Code.UNSUPPORTED_ON_FAILURE` - so such a workflow is neither publishable nor
+      advanceable, `advance` revalidating at decision time - and publishing projects the
+      validated value onto `workflow_steps.on_failure`, which is a projection and not a
+      second authority: the graph stays what decisions read, and migration 0018 freezes
+      both once published.
+      **Why no branch in `_settle`.** With `fail` the only value a runnable version can
+      carry, `_settle` ending an execution on any failed step *is*
+      `02-ORCHESTRATION.md`'s "any failed with `on_failure='fail'`". Filtering that list
+      by policy today would buy nothing and would leave a trap: a failed step invisible to
+      the failure branch makes every step terminal, and the next line returns
+      `CompleteExecution`. `continue` needs that filter *and* a rule for what happens
+      instead, which is Phase 5's work.
+      Proved by `tests/unit/test_failure_policy.py` (the mapping, and the domain's
+      supported set against the column's vocabulary and server default),
+      `test_validate.py::test_a_failure_policy_this_release_does_not_implement_is_refused`,
+      `test_advance.py::test_an_unsupported_failure_policy_is_refused_at_decision_time`,
+      `test_executions_api.py` (publish refused; the projection read back as SQL) and,
+      in `test_two_step_execution.py`,
+      `test_a_terminal_failure_skips_the_writer_and_fails_on_the_next_advance`, which
+      asserts the whole trail - `step_failed`, the writer `skipped`, no second
+      dispatch, and `execution_failed` on the advance after.
+      **What the tick does not say.** Two things, both pre-existing and neither introduced
+      here. The execution's terminal status arrives on the *next* advance, which in
+      deployment is `AdvanceReconciler`'s sweep, 60-120s later. And the reaper's own
+      `dead` branch still resolves nothing: `LeaseReaper.sweep` reclaims the row and writes
+      an audit row, with no `workflow.step_failed` and no `advance_once`. It is unreachable
+      today - `create` defaults `max_attempts` to 3 and `attempt` is immutable at 0, so
+      `_recovery_for`'s `attempt + 1 >= max_attempts` is never true - and becomes live with
+      Phase 3a's consequential `max_attempts = 1` default (P7), which is where it belongs.
+      So "always" holds for every path a dispatch can currently take, and the word is
+      load-bearing for the one it cannot.
       *(Amended 2026-11-20 (P6). `continue` and `route` move to **Phase 5**, where
       branches and joins arrive - there is nowhere to route to before then.)*
 - [x] A crash after `side_effect_started_at` with no result goes to `needs_review`, never an

@@ -1077,6 +1077,15 @@ class WorkflowRepository(ScopedRepository):
         inserted. The caller works in keys because that is what the author
         wrote; ids exist only once the rows do.
 
+        **`on_failure` is a projection, not a second authority.** The
+        decision path reads the version's `graph` (`_definition_of`), and
+        migration 0018 freezes both that column and these rows once
+        `published_at` is set - so a row written here can never be corrected
+        and must not be something anything decides from. It is written for
+        the reader who asks what a published step says without parsing
+        jsonb, and it is written from the same `StepDefinition` the publish
+        validated, so the two cannot disagree.
+
         **`workflows.current_version_id` moves here, in this transaction.**
         Publishing *is* moving that pointer - `01-DOMAIN-AND-PROTOCOL.md`
         says "publishing moves `current_version_id`" as one sentence about
@@ -1104,6 +1113,11 @@ class WorkflowRepository(ScopedRepository):
                         tool_id=step.get("tool_id"),
                         config=dict(step.get("config") or {}),
                         input_mapping=dict(step.get("input_mapping") or {}),
+                        # The column's server default says the same thing.
+                        # Passed explicitly so the row records the policy the
+                        # publish validated rather than whatever the default
+                        # happens to be when it changes.
+                        on_failure=str(step.get("on_failure") or "fail"),
                     )
                     .returning(m.WorkflowStep.id)
                 )

@@ -338,6 +338,43 @@ def test_every_finding_carries_a_pointer_and_a_detail() -> None:
         assert finding.detail.endswith(".")
 
 
+# ------------------------------------------------------------ failure policy ---
+
+
+@pytest.mark.parametrize("policy", ["continue", "route", "nonsense"])
+def test_a_failure_policy_this_release_does_not_implement_is_refused(policy: str) -> None:
+    """P6 defers `continue` and `route` to Phase 5, and this is the enforcement.
+
+    Without it the deferral is a sentence in a decision record: the column
+    accepts all three values, a draft's graph is free-form jsonb, and
+    `_settle` would have treated `continue` as `fail` - the opposite of what
+    the step says - with nobody told. An ERROR rather than a warning, so the
+    publish is refused rather than recorded.
+    """
+    report = validate(workflow(steps=(step("writer", on_failure=policy),)))
+
+    assert Code.UNSUPPORTED_ON_FAILURE in report.codes()
+    assert not report.publishable
+    finding = next(f for f in report.findings if f.code is Code.UNSUPPORTED_ON_FAILURE)
+    assert finding.severity is Severity.ERROR
+    assert finding.pointer == "/steps/writer/on_failure"
+    assert policy in finding.detail
+    assert "'fail'" in finding.remedy
+
+
+def test_the_supported_policy_produces_no_finding() -> None:
+    """Non-vacuity: the check must not refuse the only value there is.
+
+    `test_a_runnable_workflow_is_publishable_with_no_findings` covers the
+    default; this covers it written out, since a graph the UI saves may well
+    name it.
+    """
+    report = validate(workflow(steps=(step("writer", on_failure="fail"),)))
+
+    assert Code.UNSUPPORTED_ON_FAILURE not in report.codes()
+    assert report.publishable
+
+
 @pytest.mark.parametrize("code", list(Code))
 def test_every_finding_code_has_a_test(code: Code) -> None:
     """The test that keeps the rest honest.

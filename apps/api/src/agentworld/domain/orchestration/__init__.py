@@ -36,6 +36,8 @@ from agentworld.domain.orchestration.decisions import (
     SkipStep,
 )
 from agentworld.domain.orchestration.definition import (
+    DEFAULT_ON_FAILURE,
+    SUPPORTED_ON_FAILURE,
     AgentFacts,
     EdgeDefinition,
     StepDefinition,
@@ -63,8 +65,10 @@ from agentworld.domain.orchestration.validate import (
 )
 
 __all__ = [
+    "DEFAULT_ON_FAILURE",
     "ENTRY_EXPRESSION",
     "HANDOFF_FIELD",
+    "SUPPORTED_ON_FAILURE",
     "AgentFacts",
     "AgentIdentity",
     "AgentTestCode",

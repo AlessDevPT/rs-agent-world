@@ -202,6 +202,79 @@ async def test_an_unpublishable_draft_is_refused_with_its_findings(
     assert all("pointer" in error and "detail" in error for error in body["errors"])
 
 
+async def test_a_draft_whose_step_defers_its_failure_policy_is_refused(
+    scenario: Scenario,
+) -> None:
+    """T8 / P6, through HTTP. `continue` is Phase 5's, and publish says so.
+
+    The graph field is free-form jsonb, so this value can be authored today;
+    before T8 it was accepted, frozen as `fail` in `workflow_steps`, and then
+    ignored by every decision.
+    """
+    workflow_id = scenario.workflow(
+        {
+            "steps": [
+                {
+                    "step_key": "research",
+                    "kind": "agent_task",
+                    "agent_key": "researcher",
+                    "on_failure": "continue",
+                }
+            ],
+            "edges": [],
+        }
+    )
+
+    response = scenario.publish(workflow_id)
+
+    assert response.status_code == 422, response.text
+    body = response.json()
+    assert body["type"].endswith("workflow_not_publishable")
+    errors = {error["code"]: error for error in body["errors"]}
+    assert "unsupported_on_failure" in errors, f"refused for the wrong reason: {body['errors']}"
+    assert errors["unsupported_on_failure"]["pointer"] == "/steps/research/on_failure"
+
+
+async def test_publishing_projects_the_failure_policy_onto_the_frozen_row(
+    scenario: Scenario, owner_database: Database
+) -> None:
+    """The projection T8 added, read back as SQL.
+
+    The graph stays the execution authority - `_definition_of` reads it, and
+    0018 freezes both once published - so this row is for the reader who asks
+    what a published step says without parsing jsonb. It is written from the
+    same `StepDefinition` the publish validated, which is why it cannot say
+    something the validation did not see.
+    """
+    workflow_id = scenario.workflow(
+        {
+            "steps": [
+                {"step_key": "research", "kind": "agent_task", "agent_key": "researcher"},
+                {
+                    "step_key": "recap",
+                    "kind": "agent_task",
+                    "agent_key": "researcher",
+                    "on_failure": "fail",
+                },
+            ],
+            "edges": [{"from": "research", "to": "recap"}],
+        }
+    )
+    assert scenario.publish(workflow_id).status_code == 201
+
+    async with owner_database.session() as session:
+        rows = (
+            await session.execute(
+                text("SELECT step_key, on_failure FROM workflow_steps ORDER BY step_key")
+            )
+        ).all()
+
+    assert [(str(row.step_key), str(row.on_failure)) for row in rows] == [
+        ("recap", "fail"),
+        ("research", "fail"),
+    ]
+
+
 async def test_a_refused_publish_leaves_nothing_behind(
     scenario: Scenario, owner_database: Database
 ) -> None:

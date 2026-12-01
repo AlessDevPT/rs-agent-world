@@ -31,6 +31,7 @@ from agentworld.domain.enums import AgentInteractionMode, SideEffect, StepKind
 from agentworld.domain.errors import ValidationFailedError
 from agentworld.domain.expressions import parse
 from agentworld.domain.orchestration.definition import (
+    SUPPORTED_ON_FAILURE,
     StepDefinition,
     WorkflowDefinition,
 )
@@ -64,6 +65,7 @@ class Code(StrEnum):
     CONSEQUENTIAL_WITHOUT_APPROVAL = "consequential_without_approval"
     APPROVAL_UNSATISFIABLE = "approval_unsatisfiable"
     INVALID_EXPRESSION = "invalid_expression"
+    UNSUPPORTED_ON_FAILURE = "unsupported_on_failure"
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,6 +108,7 @@ def validate(definition: WorkflowDefinition) -> ValidationReport:
     findings.extend(_graph(definition))
     findings.extend(_assignments(definition))
     findings.extend(_approvals(definition))
+    findings.extend(_failure_policies(definition))
     findings.extend(_expressions(definition))
     return ValidationReport(tuple(findings))
 
@@ -405,7 +408,40 @@ def _approvals(definition: WorkflowDefinition) -> Iterator[Finding]:
         )
 
 
-# ------------------------------------------------------------- the expressions ---
+# ----------------------------------------------------------- the failure policy ---
+
+
+def _failure_policies(definition: WorkflowDefinition) -> Iterator[Finding]:
+    """Refuse a failure policy this release does not implement.
+
+    P6 defers `continue` and `route` to Phase 5, where branches give `route`
+    somewhere to go, and a deferral nothing enforces is a sentence rather
+    than a rule: `workflow_steps.on_failure` accepts all three, a draft's
+    graph is free-form jsonb, and a step saying `continue` would have been
+    *treated* as `fail` with nobody told.
+
+    An ERROR rather than a warning, so it stops a publish - and so it stops
+    `advance`, which revalidates at decision time precisely so that a
+    published version cannot outlive the rules it was published under. The
+    narrow consequence worth stating: a version published before this check
+    existed, whose graph says `continue`, stops running and says why. The
+    graph field is free-form jsonb, so such a value *can* be authored - it
+    is only that none has been: the T8 audit's query found no non-`fail`
+    policy in any version, published or draft. An execution that silently
+    did the opposite of what its own graph said would be the worse failure.
+    """
+    for step in definition.steps:
+        if step.on_failure in SUPPORTED_ON_FAILURE:
+            continue
+        yield Finding(
+            Severity.ERROR,
+            Code.UNSUPPORTED_ON_FAILURE,
+            f"/steps/{step.step_key}/on_failure",
+            f"This step's failure policy is '{step.on_failure}', which this release does "
+            "not implement.",
+            "Use 'fail': a failed step ends the execution. 'continue' and 'route' arrive "
+            "with branches.",
+        )
 
 
 def _expressions(definition: WorkflowDefinition) -> Iterator[Finding]:

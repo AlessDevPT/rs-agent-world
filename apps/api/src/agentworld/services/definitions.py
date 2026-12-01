@@ -65,6 +65,7 @@ from agentworld.domain.errors import (
     ValidationFailedError,
 )
 from agentworld.domain.orchestration import (
+    DEFAULT_ON_FAILURE,
     AgentFacts,
     AgentIdentity,
     DelegationFacts,
@@ -1897,6 +1898,7 @@ def definition_for_execution(
                 else {},
                 requires_approval=bool(raw.get("requires_approval")),
                 approval_requires_different_user=bool(raw.get("approval_requires_different_user")),
+                on_failure=_failure_policy(raw.get("on_failure")),
             )
         )
 
@@ -1928,6 +1930,20 @@ def definition_for_execution(
 
 def _text(value: Any) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _failure_policy(value: Any) -> str:
+    """The authored failure policy, defaulted but never interpreted here.
+
+    A string survives verbatim, `continue` and `route` included: refusing
+    those is `validate`'s job and it can only refuse what reaches it. Absent,
+    blank or not a string becomes the default instead of a finding, which is
+    this function's contract - total over nonsense, so a half-finished UI
+    produces something the checker can talk about rather than an exception
+    nobody can act on. A graph whose `on_failure` is a number was authored by
+    no editor in this system, and `fail` is what the column would have said.
+    """
+    return value.strip() if isinstance(value, str) and value.strip() else DEFAULT_ON_FAILURE
 
 
 async def _reserve_definition_seq(work: UnitOfWork, scope: TenantScope) -> int:

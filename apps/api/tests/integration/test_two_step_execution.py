@@ -414,3 +414,74 @@ async def test_a_stranded_advance_is_recovered_and_the_writer_runs_exactly_once(
     again = await reconciler.sweep(limit=10)
     assert again.advanced == 0, f"a completed execution was advanced again: {again}"
     assert len(await _dispatches(owner_database, execution_id)) == 2
+
+
+# ----------------------------------------------------------- the failing path ---
+
+
+async def test_a_terminal_failure_skips_the_writer_and_fails_on_the_next_advance(
+    scenario: Scenario,
+    factory: UnitOfWorkFactory,
+    owner_database: Database,
+    provider: FakeProvider,
+) -> None:
+    """`on_failure = 'fail'` on a real sequence, in the two rounds it takes.
+
+    A 400 is terminal, so the researcher is not retried: the dispatch settles
+    `failed`, `workflow.step_failed` is emitted and folded, and the advance
+    that follows the report skips the writer - no second dispatch, and **the
+    execution is still `running`**, because a step was `pending` when that
+    round ran. The execution is failed by the next advance, which in
+    deployment is the reconciler's sweep.
+
+    This is the T8 criterion end to end, and the reason it is here rather
+    than in `test_dispatch_worker.py`: every scenario there is one step with
+    no edges, which is the only shape where `_settle` fires in the same round
+    as the failure. The behaviour is unchanged by T8 - what T8 added is that
+    the policy behind it is read and constrained - so this test is also the
+    regression guard for not having changed it.
+    """
+    provider.status = 400
+    workflow_id = _two_step(scenario)
+    execution_id = _start(scenario, workflow_id)
+    worker = _worker(factory, provider)
+
+    claimed = await worker.run_once()
+    assert claimed is not None and claimed.step_key == "research"
+
+    steps = await _steps(owner_database, execution_id)
+    assert steps["research"].status == "failed"
+    assert steps["write"].status == "skipped", (
+        f"the writer is {steps['write'].status!r}; a step whose predecessor failed must "
+        "not run under 'fail'"
+    )
+    assert [row.step_key for row in await _dispatches(owner_database, execution_id)] == [
+        "research"
+    ], "the writer was dispatched after its predecessor failed"
+    assert await _execution_status(owner_database, execution_id) == "running", (
+        "the reporting round failed the execution; it settles on the round after, and a "
+        "test that did not say so would hide the change if it ever did"
+    )
+    assert len(provider.requests) == 1, "a terminal failure was retried"
+
+    reconciler = AdvanceReconciler(factory, executions=ExecutionService(factory), grace_seconds=0)
+    result = await reconciler.sweep(limit=10)
+    assert result.advanced >= 1, f"the sweep advanced nothing: {result}"
+
+    assert await _execution_status(owner_database, execution_id) == "failed"
+    async with owner_database.session() as session:
+        emitted = [
+            str(row.type)
+            for row in (
+                await session.execute(
+                    text("SELECT type FROM events WHERE type LIKE 'workflow.%' ORDER BY seq")
+                )
+            ).all()
+        ]
+    assert emitted == [
+        "workflow.execution_started",
+        "workflow.step_dispatched",
+        "workflow.step_failed",
+        "workflow.step_skipped",
+        "workflow.execution_failed",
+    ], f"the event trail changed: {emitted}"

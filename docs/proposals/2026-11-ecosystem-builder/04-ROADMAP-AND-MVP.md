@@ -201,9 +201,9 @@ behaviour changes.
 > `on_failure = 'fail'`**, **T13** (the second provider and the conformance suite it
 > needs), the **event bus and WebSocket gateway**, and the one **live provider call**,
 > which needs a key rather than code. The gateway landed with the realtime spine, T13
-> closed on 2026-11-28 and T7a on 2026-11-29, so what is left in Track A is **T8's
-> `on_failure`** and the live call. Track B: **nothing built** - `apps/web/world/` holds a
-> README.
+> closed on 2026-11-28, T7a on 2026-11-29 and T8's `on_failure` on 2026-11-30, so what is
+> left in Track A is **the live call alone**. Track B: **nothing built** -
+> `apps/web/world/` holds a README.
 >
 > The ledger below was reconciled against the suites on 2026-11-17 and again on
 > 2026-11-20, when the realtime criteria were written for the first time: the gateway had
@@ -375,12 +375,16 @@ The first phase where something runs, and the first where something is visible.
   agent's run trace, which wait on a `runs` **row** for a managed dispatch, not on the
   `RUN` subject kind named earlier: `taxonomy.py` allows `TOOL_CALL`, and what is missing
   is the row and the question of who produces it.
-- **Open, nearly closed.** **T8 — retries, timeouts, dead letters, uncertain outcomes.**
-  Seven of its nine criteria are met by T6-T6d and are now marked as such in
+- **Done, 2026-11-30.** **T8 — retries, timeouts, dead letters, uncertain outcomes.**
+  Seven of its nine criteria were met by T6-T6d and marked as such in
   `08-PHASE-3-READINESS.md`; two were amended there, and the step-timeout criterion moved
-  to T11 (P5). What is left in this phase is **`on_failure = 'fail'`** - the column has
-  existed with a check constraint and no reader since T0. `continue` and `route` go to
-  Phase 5, which is where branches arrive (P6).
+  to T11 (P5). The ninth, **`on_failure = 'fail'`**, is now met: the authored policy is
+  carried off the graph, `validate` refuses anything but `fail` - at publish *and* at
+  decision time - and publishing projects the validated value onto
+  `workflow_steps.on_failure`, a column that had a check constraint and no reader since
+  T0. `_settle` is unchanged and needs no policy branch, because with one legal value its
+  unconditional rule *is* the policy; `continue` and `route` go to Phase 5, which is where
+  branches arrive (P6).
 - ~~The two new import-linter contracts, each verified by planting a violation.~~
   **Done (T2, T3).** Eight contracts in `apps/api/pyproject.toml`; the two newest keep
   `httpx` inside `infra/net/` and provider SDKs inside `infra/providers/`, and CI runs
@@ -813,9 +817,17 @@ The first phase where something runs, and the first where something is visible.
       the same single writer, no reducer and no new table. What is new is a second
       *caller* of it - until now the only one was `IngestService.ingest_metrics`, under an
       external agent's API key.
-- [ ] **A dead dispatch applies `on_failure = 'fail'`** (T8). `step_failed` is already
+- [x] **A dead dispatch applies `on_failure = 'fail'`** (T8). `step_failed` is already
       emitted; the column has had a check constraint and no reader since T0. `continue`
       and `route` are Phase 5's, per P6.
+      **Met 2026-11-30, as a validated invariant.** The policy is read off the graph,
+      refused by `validate` unless it is `fail` - which stops a publish and stops
+      `advance` - and projected onto the frozen row. `_settle` is untouched: with `fail`
+      the only value a runnable version can carry, "a failed step ends the execution" is
+      the policy rather than a coincidence. Five test files carry it, named at the box in
+      `08-PHASE-3-READINESS.md`, which also records the two things the tick does not
+      claim - the terminal status arriving on the next advance, and the reaper's own
+      unreachable `dead` branch.
 - [x] **Both providers pass one shared conformance suite** (T13), parametrised over the
       provider builder, with the Anthropic wire-shape test left beside the adapter it
       describes.

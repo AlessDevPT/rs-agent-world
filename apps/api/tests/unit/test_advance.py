@@ -40,6 +40,7 @@ from agentworld.domain.orchestration import (
     EdgeDefinition,
     ExecutionState,
     FailExecution,
+    SkipStep,
     StepDefinition,
     StepState,
     WorkflowDefinition,
@@ -626,6 +627,58 @@ def test_a_failed_step_fails_the_execution_with_its_own_reason() -> None:
     decisions = advance(definition, state)
     assert decisions == (
         FailExecution(reason="step 'work' failed: the tool timed out", step_key="work"),
+    )
+
+
+def test_an_unsupported_failure_policy_is_refused_at_decision_time() -> None:
+    """Publish is not the only gate, and must not be the only one.
+
+    `advance` revalidates on every call precisely so a version cannot outlive
+    the rules it was published under - the same line that catches an agent
+    archived after publish. A version published before T8 whose graph says
+    `continue` stops here, with the reason naming the code, rather than
+    running under a policy this release does not implement.
+    """
+    definition = _definition(_agent_step("work", on_failure="continue"))
+
+    decisions = advance(definition, _state(steps={"work": StepState(status=StepStatus.PENDING)}))
+
+    assert len(decisions) == 1
+    assert isinstance(decisions[0], FailExecution)
+    assert "unsupported_on_failure" in decisions[0].reason
+    assert not any(isinstance(d, DispatchStep) for d in decisions), (
+        "a step with a policy this release cannot honour was dispatched anyway"
+    )
+
+
+def test_a_failed_predecessor_skips_its_successor_then_fails_the_execution() -> None:
+    """`fail` over two rounds, which is the shape the production path has.
+
+    The round that follows the failure report skips the successor and returns
+    nothing else - there is no `FailExecution` in it, because a step is still
+    `pending` and `_settle` only speaks when nothing is ready and nothing is
+    in flight. The execution is failed by the *next* call, which in
+    deployment is `AdvanceReconciler`'s. Pinned here because it is the half
+    of `on_failure = 'fail'` that is easiest to break by making `_settle`
+    cleverer, and because a reader otherwise reasonably expects one round.
+    """
+    definition = _definition(
+        _agent_step("one"),
+        _agent_step("two"),
+        edges=(EdgeDefinition(index=0, from_step="one", to_step="two"),),
+    )
+    failed = {"one": StepState(status=StepStatus.FAILED, failure_reason="the provider refused")}
+    pending = {**failed, "two": StepState(status=StepStatus.PENDING)}
+    skipped = {**failed, "two": StepState(status=StepStatus.SKIPPED)}
+
+    first = advance(definition, _state(steps=pending))
+    assert first == (
+        SkipStep(step_key="two", reason="the branch leading to this step was not taken"),
+    )
+
+    second = advance(definition, _state(steps=skipped))
+    assert second == (
+        FailExecution(reason="step 'one' failed: the provider refused", step_key="one"),
     )
 
 

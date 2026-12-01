@@ -27,7 +27,7 @@
 | **Phase 0** Foundations | ✅ complete | monorepo, compose stack, CI, green from a fresh clone |
 | **Phase 1** Tenancy and auth | ✅ complete | Supabase JWT, workspaces, members, roles, API keys, RLS |
 | **Phase 2** Core model and protocol | ✅ complete | 30 tables, 26 migrations, event sourcing, replay, outbox. 13 of 14 ledger criteria met, the 14th untestable until Phase 7 |
-| **Phase 3** Execution core + island skeleton | 🟡 **Track A mostly done, Track B not started** | Phase 3 is T0–T8 + T13. **32 of 38 ledger boxes ticked**: the 13 of the 2026-11-20 reconciliation, R1-R14 with the realtime spine on 2026-11-26, T13's three on 2026-11-28, and T7a's two on 2026-11-29 — the second of those amended, because the event route it named folds into nothing. Open: T8's `on_failure = 'fail'`, all four island boxes, the `world/nodes` read API, and the live provider call — which T13 did not close, which now covers two providers, and which also wants a run trace no managed dispatch creates a `runs` row for |
+| **Phase 3** Execution core + island skeleton | 🟡 **Track A mostly done, Track B not started** | Phase 3 is T0–T8 + T13. **33 of 38 ledger boxes ticked**: the 13 of the 2026-11-20 reconciliation, R1-R14 with the realtime spine on 2026-11-26, T13's three on 2026-11-28, T7a's two on 2026-11-29 — the second of those amended, because the event route it named folds into nothing — and T8's `on_failure = 'fail'` on 2026-11-30. Open: all four island boxes, the `world/nodes` read API, and the live provider call — which T13 did not close, which now covers two providers, and which also wants a run trace no managed dispatch creates a `runs` row for |
 | **Phase 3a** Approvals, MCP tools, dispatchable agents | ⬜ not started | until it lands, consequential actions are refused at publish rather than gated |
 | **Phase 4** Vertical slice → M1 | 🟡 **partly built early** | multi-step, delegation, `agent.test` and `execution.cancel` all exist; its real remainder is the island's I2 and the builder prototype |
 | **Phases 5–11** | ⬜ not started | real workflows, approvals/tools/integrations, external agents, full workspace, full island, complete builder, hardening |
@@ -172,14 +172,20 @@ every loop a developer needs (`npm run dev`, `test`, `lint`, `typecheck`, `verif
    T7b in Phase 3a with T10 (P2), because a managed agent is offered no tool - nothing
    builds a `ToolDefinition`. **T7b's first criterion is met as of 2026-11-29**: a
    call-time grant gate, re-read per tool per turn, over a call nothing can execute.
-4. **T8 — seven of nine met; what is left is `on_failure = 'fail'`.** Retries, the
-   classification gate, bounded jittered backoff, uncertain outcomes and the review queue
-   are all built and all now ticked in `08-PHASE-3-READINESS.md`, each naming its test.
+4. **T8 — eight of nine met, the ninth moved to T11; nothing left in Phase 3.** Retries,
+   the classification gate, bounded jittered backoff, uncertain outcomes and the review
+   queue are all built and all ticked in `08-PHASE-3-READINESS.md`, each naming its test.
    Two criteria were amended there rather than implemented — the human-retry idempotency
    token (P1) and the consequential `max_attempts` default (P7) — and the step-timeout
-   criterion moved to T11 (P5). The genuine gap is `workflow_steps.on_failure`: a column
-   with a check constraint and no reader since T0. `continue` and `route` are Phase 5's
-   (P6).
+   criterion moved to T11 (P5). **`workflow_steps.on_failure` got its reader on
+   2026-11-30**: the authored policy is carried off the graph, `validate` refuses anything
+   but `fail` at publish and again at decision time, and publishing projects the validated
+   value onto the frozen row. `_settle` is unchanged, because with one legal value its
+   unconditional "a failed step ends the execution" *is* the policy. `continue` and
+   `route` are Phase 5's (P6). Two limits are recorded at the box: the execution's
+   terminal status lands on the following advance, the reconciler's in deployment, and the
+   reaper's own `dead` branch still resolves nothing - unreachable until Phase 3a gives a
+   dispatch `max_attempts = 1`.
 
 **A fifth item the earlier list omitted.** `08-PHASE-3-READINESS.md`'s T6 criterion *"a
 worker that needs longer extends its own lease rather than taking a long one"* is open:
@@ -272,7 +278,7 @@ agent branch, the unasserted bearer token, the `{}` passed as `nextConfig`, and 
 | **3** | The realtime spine: event bus, `ws-ticket`, gateway | done — 2026-11-26 | R1-R14 pass, including R13 on two processes over the `redis` bus |
 | **4** | T13: extract the conformance suite, add the OpenAI-compatible provider | done — 2026-11-28 | its three boxes are ticked, each naming its test: one parametrised suite over both, no import outside `infra/providers/`, and one published workflow run through both. **The live call is step 9's, not this step's** |
 | **5** | T7a: the turn loop, `max_turns`, the wall clock, metric emission | done — 2026-11-29 | both budgets terminate a step independently, each with its own error code, and every turn's tokens and duration reach `metric_samples` through `append_metrics` — not through `metric.recorded`, which folds into nothing, so that criterion was amended. **The loop cannot turn twice until a tool is offered** (T7b/T10): the budgets are enforced and tested, not exercised |
-| **6** | T8: `on_failure = 'fail'` | ~½ session | a dead dispatch applies `fail`, asserted; `continue` and `route` are Phase 5's |
+| **6** | T8: `on_failure = 'fail'` | done — 2026-11-30 | the policy is read off the graph, refused by `validate` unless it is `fail` (at publish and at decision time), and projected onto `workflow_steps`; `_settle` is unchanged, because one legal value makes its unconditional rule the policy. `continue` and `route` are Phase 5's |
 | **7** | The `world/nodes` read API | ~1 session | placements and the layout are readable at `viewer`, and `test_world_separation.py` still passes |
 | **8** | Island skeleton I1 | ~1 week | the four island boxes pass: real agents from `world_nodes`, status equal to the REST view and arriving as a delta, `offline` shuttered, and `world/phaser/` deletable with both suites green. **Needed 3, which is done; still needs 7** |
 | **9** | The live provider smoke run | minutes once a key exists, plus a decision | `scripts/live_provider_smoke.py` passes against the real API. Needs an `ANTHROPIC_API_KEY`, not code — but the criterion also says *"writes a run trace"*, and a managed dispatch has no `SubjectKind.RUN` subject to emit `run.*` against, so that half needs a protocol decision rather than a key. **Two providers now, and the script covers one**: it builds `anthropic.SLUG`, so a live call through the OpenAI-compatible adapter needs a key *and* a few lines. A self-hosted target needs more than a key — `EgressPolicy()` blocks loopback and RFC 1918 and has no setting wired to allow them |
@@ -314,11 +320,11 @@ open item in the phase is closed and six steps are still open behind it.
 
 Phase 3 is T0–T8 and T13. Its ledger carries **38 boxes** after the 2026-11-20
 reconciliation — the original 17, plus R1-R14 for the gateway, six for T7a/T8/T13, and
-one tightening the island's status claim. **32 are ticked**: 13 at that
+one tightening the island's status claim. **33 are ticked**: 13 at that
 reconciliation, R1-R14 on 2026-11-26 when the realtime spine landed, T13's three on
-2026-11-28 when the second provider did, and T7a's two on 2026-11-29 when the turn loop
-did — one of those amended, which is recorded at the box rather than counted as met on
-its original wording.
+2026-11-28 when the second provider did, T7a's two on 2026-11-29 when the turn loop did —
+one of those amended, which is recorded at the box rather than counted as met on its
+original wording — and T8's `on_failure` on 2026-11-30.
 
 **Closing the phase means closing the 6 that remain**, and four of them are Track B. The previous edition of this section said
 *"to declare Phase 3 complete: N2 → N3 → N4, then N1"*, which was wrong: completing all

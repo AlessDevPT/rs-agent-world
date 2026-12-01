@@ -18,8 +18,22 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Final
 
 from agentworld.domain.enums import AgentInteractionMode, SideEffect, StepKind
+
+#: What a failing step does to its execution when the author said nothing.
+#: The same string is `workflow_steps.on_failure`'s server default, and a test
+#: asserts the pair rather than trusting that two files agree.
+DEFAULT_ON_FAILURE: Final = "fail"
+
+#: The failure policies this release implements. A strict subset of the
+#: database's vocabulary - `repositories/models.ON_FAILURE` also knows
+#: `continue` and `route`, which P6 defers to Phase 5, where branches give
+#: `route` somewhere to go. The column may hold them; `validate` refuses them.
+#: The subset relation is asserted by a test rather than written as code,
+#: because the import contracts forbid the domain from reading the repository.
+SUPPORTED_ON_FAILURE: Final[frozenset[str]] = frozenset({DEFAULT_ON_FAILURE})
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +56,15 @@ class StepDefinition:
     #: The approval may not be decided by whoever the execution is
     #: attributed to - the four-eyes rule, which can deadlock.
     approval_requires_different_user: bool = False
+    #: What a failure of this step does to the execution, **as authored**
+    #: rather than as parsed: `validate` can only refuse a policy it can
+    #: name, and a policy this release does not implement is exactly the one
+    #: worth naming. With `fail` the only supported value, `advance._settle`
+    #: ending an execution on any failed step *is*
+    #: `02-ORCHESTRATION.md`'s "any failed with on_failure='fail'" - an
+    #: invariant rather than a coincidence, which is why `_settle` needs no
+    #: policy branch until `continue` has a meaning to branch to.
+    on_failure: str = DEFAULT_ON_FAILURE
 
 
 @dataclass(frozen=True, slots=True)

@@ -260,6 +260,12 @@ class ExecutionService:
                     "agent_id": agent_ids.get(step.agent_key or ""),
                     "input_mapping": dict(step.input_mapping),
                     "config": {"condition": step.condition} if step.condition else {},
+                    # A projection of the graph, which stays the authority
+                    # (`_definition_of` reads it, and 0018 makes both
+                    # immutable once published). Written so the frozen row
+                    # cannot say something the validated definition did not,
+                    # and `validate` has already refused anything but `fail`.
+                    "on_failure": step.on_failure,
                 }
                 for step in definition.steps
             ]
