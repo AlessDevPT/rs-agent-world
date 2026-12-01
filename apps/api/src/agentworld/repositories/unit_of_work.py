@@ -56,6 +56,7 @@ from agentworld.repositories.users import (
     UserRepository,
 )
 from agentworld.repositories.workspaces import WorkspaceRepository
+from agentworld.repositories.world import WorldRepository
 
 
 class UnitOfWork:
@@ -137,6 +138,10 @@ class UnitOfWork:
 
     def workflows(self, scope: TenantScope) -> WorkflowRepository:
         return WorkflowRepository(self._session, scope)
+
+    def world(self, scope: TenantScope) -> WorldRepository:
+        """Presentation only, and nothing in the execution path may call it."""
+        return WorldRepository(self._session, scope)
 
     def events(self, scope: TenantScope) -> EventRepository:
         """Appending events. Needs `scope.project_id`, and says so."""

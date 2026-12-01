@@ -291,6 +291,46 @@ def test_r5_the_first_frame_is_a_snapshot_with_a_cursor(client: TestClient, worl
     assert [AgentView.model_validate(a) for a in frame["data"]["agents"]]
 
 
+async def test_the_snapshot_world_key_equals_the_rest_body(
+    client: TestClient, world: World, owner_database: Database
+) -> None:
+    """Step 7's view model is built once and read two ways.
+
+    Until step 7 this key was the literal `{"layout": {}, "placements": []}`,
+    which agreed with the `GET` only because neither returned anything. The
+    equality is asserted with a placement and a layout in place, so a shape
+    that drifted in either direction would fail here rather than in a
+    client - and it is asserted against the endpoint's own body rather than
+    against a third copy of the expected JSON.
+    """
+    async with owner_database.session() as session:
+        await session.execute(
+            text(
+                "INSERT INTO world_layouts (workspace_id, project_id, theme) "
+                "VALUES (:w, :p, 'island-arctic')"
+            ),
+            {"w": world.workspace["id"], "p": world.project_id},
+        )
+        await session.execute(
+            text(
+                "INSERT INTO world_nodes (workspace_id, project_id, node_kind, node_id, "
+                " tile_q, tile_r, building_kind) "
+                "VALUES (:w, :p, 'agent', :node, 2, 2, 'workshop')"
+            ),
+            {"w": world.workspace["id"], "p": world.project_id, "node": world.agent_id},
+        )
+
+    rest = client.get(f"/v1/projects/{world.project_id}/world", headers=world.headers)
+    assert rest.status_code == 200, rest.text
+    with connect(client, world.project_id, world.headers) as ws:
+        snapshot = ws.receive_json()
+
+    assert snapshot["data"]["world"] == rest.json()
+    # Not two empties agreeing with each other.
+    assert rest.json()["layout"] is not None
+    assert len(rest.json()["placements"]) == 1
+
+
 def test_r5_the_snapshot_cursor_is_the_projects_latest_seq(
     client: TestClient, world: World
 ) -> None:

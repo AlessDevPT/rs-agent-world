@@ -32,6 +32,7 @@ from agentworld.domain.enums import (
     RunStatus,
     StepKind,
     StepStatus,
+    WorldNodeKind,
 )
 
 
@@ -615,3 +616,92 @@ class ExecutionStep:
     #: `_error` passes a mapping through whole, so a producer could have put
     #: anything in it. The API narrows it.
     error: Mapping[str, Any] | None = None
+
+
+# --------------------------------------------------------------- the island ---
+#
+# Presentation only, and the separation is the point rather than a detail.
+# `test_world_separation.py` asserts that no `world_*` table carries a name
+# from a forbidden list - `status`, `progress`, `running` and the rest - so
+# these two entities carry none either. What stands on the island comes from
+# the domain at render time; this is the ground and the arrangement.
+
+
+@dataclass(frozen=True, slots=True)
+class WorldLayout:
+    """One project's island: its grid, its terrain and the last camera.
+
+    A project may have no row, and `None` rather than a default is what the
+    read API returns for one. Restating the column defaults in Python would
+    put a second authority beside the database for what an island looks like
+    before anyone has shaped it, and the server default is already that
+    authority.
+    """
+
+    project_id: UUID
+    workspace_id: UUID
+    theme: str
+    grid_width: int
+    grid_height: int
+    tiles: Sequence[Any] = field(default_factory=tuple)
+    landmarks: Sequence[Any] = field(default_factory=tuple)
+    camera: Mapping[str, Any] = field(default_factory=dict)
+    updated_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WorldPlacement:
+    """Where one object stands on an island, and how it is drawn.
+
+    `node_kind` plus `node_id` name the domain object polymorphically, with
+    no foreign key: migration 0013 states what that obliges, and one
+    consequence is visible here. A placement can outlive the thing it places,
+    and it is returned as it is rather than filtered out - an island that
+    emptied itself because a referent was deleted is the failure the
+    presentation tables exist to avoid, and
+    `test_deleting_an_agent_leaves_its_node_behind` pins it.
+
+    `scale` is a float rather than the column's `Numeric(3, 2)`. The domain
+    does not carry a database type, and the consumer is a renderer: a scale
+    that reached a client as the string `"1.00"` would be a number there by
+    luck rather than by contract.
+    """
+
+    project_id: UUID
+    workspace_id: UUID
+    node_kind: WorldNodeKind
+    node_id: UUID
+    tile_q: int
+    tile_r: int
+    building_kind: str
+    district_id: UUID | None = None
+    width: int = 1
+    height: int = 1
+    rotation: int = 0
+    z_order: int = 0
+    character_kind: str | None = None
+    accent_color: str | None = None
+    icon: str | None = None
+    scale: float = 1.0
+    #: Whether the auto-layout placed this or a person did. The auto-layout
+    #: may move its own nodes and must not move a person's.
+    auto_assigned: bool = True
+    #: A user's choice to hide something. Deliberately not execution state -
+    #: the forbidden-name list omits it for that reason.
+    hidden: bool = False
+    updated_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class World:
+    """One project's island, whole: the ground and what stands on it.
+
+    The aggregate exists so that the two reads travel together. A caller that
+    took the layout from one transaction and the placements from another could
+    render a node onto a grid that no longer has that tile, and both the REST
+    read and the snapshot frame need the same pair - which is also what lets
+    the two be asserted equal.
+    """
+
+    layout: WorldLayout | None
+    placements: Sequence[WorldPlacement] = field(default_factory=tuple)

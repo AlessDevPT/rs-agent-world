@@ -37,6 +37,7 @@ from agentworld.api.v1 import (
     self_,
     workflows,
     workspaces,
+    world,
 )
 from agentworld.api.v1.meta import API_VERSION
 from agentworld.api.v1.meta import router as meta_router
@@ -193,6 +194,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(executions.workflow_router)
     app.include_router(executions.router)
     app.include_router(review.router)
+    app.include_router(world.router)
     app.include_router(realtime.router)
     # The gateway. Not in the OpenAPI schema - a WebSocket route has no
     # operation to describe - so `test_role_matrix.py`'s coverage guard

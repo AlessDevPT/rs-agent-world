@@ -45,6 +45,7 @@ from agentworld.services.projects import ProjectService
 from agentworld.services.realtime import RealtimeTicketService
 from agentworld.services.review import ReviewService
 from agentworld.services.workspaces import WorkspaceService
+from agentworld.services.world import WorldService
 from agentworld.settings import Settings
 
 API_KEY_HEADER = "X-AgentWorld-Key"
@@ -235,6 +236,10 @@ def get_workflow_service(factory: FactoryDep) -> WorkflowService:
     return WorkflowService(factory)
 
 
+def get_world_service(factory: FactoryDep) -> WorldService:
+    return WorldService(factory)
+
+
 def get_ingest_service(factory: FactoryDep, settings: SettingsDep) -> IngestService:
     """The batch limits are settings, because they are an operator's call.
 
@@ -315,6 +320,7 @@ AgentServiceDep = Annotated[AgentService, Depends(get_agent_service)]
 ModelProfileServiceDep = Annotated[ModelProfileService, Depends(get_model_profile_service)]
 ConnectionServiceDep = Annotated[ConnectionService, Depends(get_connection_service)]
 WorkflowServiceDep = Annotated[WorkflowService, Depends(get_workflow_service)]
+WorldServiceDep = Annotated[WorldService, Depends(get_world_service)]
 CredentialServiceDep = Annotated[CredentialService, Depends(get_credential_service)]
 ExecutionServiceDep = Annotated[ExecutionService, Depends(get_execution_service)]
 AgentTestServiceDep = Annotated[AgentTestService, Depends(get_agent_test_service)]

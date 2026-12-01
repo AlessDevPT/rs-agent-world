@@ -292,6 +292,11 @@ ENDPOINTS = [
         MemberRole.ADMIN,
         {"outcome": "failed", "note": "Resolved while checking the role matrix."},
     ),
+    # ---- Phase 3 / the island's read side ---------------------------------
+    # `world.read` is a viewer's, because looking at an island is reading.
+    # Moving a building is `world.update` and a member's, and has no row here
+    # until a route issues it.
+    Endpoint("GET", "/v1/projects/{project}/world", MemberRole.VIEWER),
     # ---- Phase 3 / the realtime spine -------------------------------------
     # R4 and R2: the stream's authorization is an `Action` with a row here,
     # and it is `viewer` because watching is reading - every channel carries

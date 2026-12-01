@@ -69,6 +69,8 @@ from pydantic import BaseModel, Field
 from agentworld.api.v1.agents import AgentView
 from agentworld.api.v1.executions import ExecutionStepView, ExecutionView
 from agentworld.api.v1.workflows import ConnectionView, WorkflowView
+from agentworld.api.v1.world import WorldView
+from agentworld.domain.entities import World
 from agentworld.domain.protocol import spec_for
 from agentworld.domain.protocol.refs import split_step_ref
 from agentworld.repositories.base import TenantScope
@@ -210,6 +212,13 @@ class FrameBuilder:
         workflows = await self._work.workflows(scope).list_all(include_archived=True)
         connections = await self._work.connections(scope).list_all()
         executions = await self._work.executions(scope).list_in_project()
+        # Step 7's view model, not a shape of this module's own, so the
+        # socket and `GET /v1/projects/{id}/world` cannot drift apart. The
+        # `world` *channel* is still unserved: a placement only changes
+        # through a write route, and this release has none - so there is
+        # nothing to emit a `world.updated` frame for yet.
+        island = self._work.world(scope)
+        world = World(layout=await island.layout(), placements=await island.placements())
 
         return Frame(
             channel="snapshot",
@@ -222,7 +231,7 @@ class FrameBuilder:
                 "integrations": [],
                 "executions": [ExecutionView.of(e).model_dump(mode="json") for e in executions],
                 "approvals": [],
-                "world": {"layout": {}, "placements": []},
+                "world": WorldView.of(world).model_dump(mode="json"),
             },
         )
 
