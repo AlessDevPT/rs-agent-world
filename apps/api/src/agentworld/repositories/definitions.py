@@ -39,6 +39,7 @@ from agentworld.domain.enums import (
     RunStatus,
     SideEffect,
 )
+from agentworld.domain.orchestration.definition import DEFAULT_ON_FAILURE
 from agentworld.domain.orchestration.tool_authorization import SIDE_EFFECT_RANK
 from agentworld.repositories import models as m
 from agentworld.repositories.base import ScopedRepository
@@ -1117,7 +1118,7 @@ class WorkflowRepository(ScopedRepository):
                         # Passed explicitly so the row records the policy the
                         # publish validated rather than whatever the default
                         # happens to be when it changes.
-                        on_failure=str(step.get("on_failure") or "fail"),
+                        on_failure=str(step.get("on_failure") or DEFAULT_ON_FAILURE),
                     )
                     .returning(m.WorkflowStep.id)
                 )
