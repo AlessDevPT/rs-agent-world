@@ -387,7 +387,7 @@ document exists to make.
 > where M2 is Phase 6, M3 Phase 7, M4 Phase 9 and M5 Phase 10. The collision is
 > accidental; the stage labels stay because commits and filenames carry them.
 
-Thirteen decisions. P1-P8 were taken after a read-only audit found that Phase 3's scope sentence
+Fourteen decisions. P1-P8 were taken after a read-only audit found that Phase 3's scope sentence
 (`04-ROADMAP-AND-MVP.md` §2, "this phase is T0–T8 and T13"), its build list, its
 acceptance ledger and the T-criteria in `08-PHASE-3-READINESS.md` did not agree with each
 other or with the code. **Approved by the product owner on 2026-11-20.** No criterion was
@@ -407,6 +407,19 @@ P11's inventory of "sixteen write operations across four services" was complete 
 `services/definitions.py` and not complete for the codebase: publishing a workflow moves
 a client-visible column from `services/executions.py`, and no approved producer covered
 it. **Approved by the product owner on 2026-11-25.**
+**P14 followed from building step 8's backend slice**, which found that the island's
+first writer needed two things no document had settled: how concurrent writers keep
+`world_nodes_tile_key`, and - since `03-API-AND-FRONTEND.md` §5 said only that
+"autolayout runs on creation" - what triggers it. **Its two halves have different
+standing, which is worth keeping straight. P14.1 was the product owner's own
+instruction** when the work was commissioned on 2026-12-01: the dedicated endpoint is
+the only write path, and agent creation and registration are not to be touched.
+**P14.2 was taken while implementing on 2026-12-02, put to the product owner with its
+consequences, and approved the same day** - the lock is an implementer's choice that
+binds future writers, so it needed one. What was put was the distinction: the primary
+key, `world_nodes_tile_key` and the existing 409 mapping of SQLSTATE `23505` already
+refuse a duplicate tile at write time, and the lock adds the one thing they cannot - that
+choosing a tile, a read followed by a write, is a critical section per project.
 
 | # | Decision | Why | Where it landed |
 |---|----------|-----|-----------------|
@@ -423,6 +436,7 @@ it. **Approved by the product owner on 2026-11-25.**
 | **P11** | **The eleven persisted definition event types, and the conventions they follow.** `definition.agent.{created,updated,archived,restored}`, `definition.workflow.{created,updated,archived,restored}` and `definition.connection.{created,updated,deleted}` - each registered with `producer=Producer.CONTROL_PLANE` and `folds_into=()`, subject `SubjectKind.PROJECT`, entity type and uuid in the payload. Model profiles are out of scope for Phase 3 | P10.1 named the namespace and the obligation to register, and the M2 audit found it had never named the types - so M2 could not begin without either inventing protocol surface or stopping. These eleven are what the sixteen definition writes actually produce: `AgentService` and `WorkflowService` have no `delete`, so a deletion type exists for connections alone. And `SubjectKind` has no member for a workflow definition or a connection, while `SubjectKind.AGENT`'s `subject_ref` is the `agent_key` rather than a uuid - so `PROJECT` plus a payload id is what satisfies P10.2 without redefining a convention the reducers already depend on | `03-…` §4; `04-…` R7 and R8; `08-…` §5.1 rule 4 |
 | **P12** | **A definition event's `dedup_key` carries the allocated `seq`**: `def:{entity}:{entity_id}:{operation}:{seq}`. An operation that changes nothing appends no event, and a definition event's resolved reference columns are left NULL | `dedup_key` is `NOT NULL` and uniquely indexed per project per monthly partition, so M3 could not write a row without a convention, and P11 had named none. The obvious one - the orchestrator's `exec:{id}:started` shape, without the `seq` - is wrong twice over for an event that recurs: it collides on the second edit of the same entity in a month, turning every later edit into a 409 whose advice ("try again") can never come true; and because the index is on `dedup_key` alone rather than `(type, dedup_key)`, and `append()` never consults `seen()`, a predictable key is **pre-claimable by any agent ingest key** - a heartbeat carrying `def:agent:<uuid>:updated` would block the control plane from ever editing that agent again. `seq` is allocated under the cursor lock before the append, so it is unique per project by construction and unguessable in advance | `04-…` R8; `08-…` §5.1 rule 4 |
 | **P13** | **`ExecutionService._publish` is an approved producer of the existing `definition.workflow.updated`**, and the test-harness writer in `services/agent_test.py` is excluded. Publishing a workflow is **one** logical operation emitting **one** event, whatever it writes internally. No new event type: the eleven stand | `WorkflowRepository.publish` moves `workflows.current_version_id` - its own docstring says publishing *is* moving that pointer - and that column is in the API view, populated on the workflow response and deciding each version's `is_current`. So publishing changes the definition a client holds, while `_publish` appended nothing and wrote only an audit row: a client's workflow detail would go stale and `resume` would never replay the change, because nothing recorded it. That is the hole R8 exists to close, and closing it needs no protocol surface - `definition.workflow.updated` already exists and `workflow.updated` is already the frame a client needs in order to refetch. The harness writer is excluded because `WorkflowRepository.list_all` filters `test_for_agent_id IS NULL`, so a harness is not a member of the listing that snapshot and delta keep in sync | `04-…` R8; `08-…` §5.1 rule 4 |
+| **P14** | **The dedicated `POST /v1/projects/{id}/world/autolayout` is the island's only writer, and the project's `world_layouts` row is the lock every writer that chooses or changes a tile must take.** No placement is written when an agent is created or registers. P14.1 is the product owner's instruction of 2026-12-01; **P14.2, the lock, was proposed by the implementer and approved on 2026-12-02** | Two questions the specifications left open. **Who writes**: `03-API-AND-FRONTEND.md` §5's Island API table lists the route, and its prose said only that "autolayout runs on creation" - a placement written inside `POST …/agents` would make the one `INSERT` into `agents` able to fail because a tile was taken, and would put a presentation write inside a domain operation, so the trigger is a client call and not a lifecycle hook. **How it stays safe**: `world_nodes_tile_key` can refuse a duplicate tile but cannot stop two callers *choosing* the same free one, because choosing is a read followed by a write, so writers serialise on one row per project - `EventRepository._ensure_cursor`'s idiom, insert `ON CONFLICT DO NOTHING` then `SELECT … FOR UPDATE` | `03-…` §5; `services/world.py`, `repositories/world.py` |
 
 **What these decisions did not change.** The scope sentence, the phase boundaries other
 than P2's and P5's single-criterion moves, and every acceptance criterion's substance
@@ -917,3 +931,90 @@ These came out of the audit. They are **constraints, not work done**.
   read the entity back - which is exactly why P10.2 asks for a tombstone. **Tombstone
   construction is a client-frame concern and remains later work**; the persisted event is
   not special.
+
+### P14 in full — the island's first writer
+
+**Implemented, 2026-12-02.** `POST /v1/projects/{project_id}/world/autolayout` at
+`member`: `api/v1/world.py`, `WorldService.autolayout`, and
+`WorldRepository.ensure_layout` and `.place`. It is the first write path from
+`apps/api/src/` to any of the four presentation tables, which is the sentence
+`08-PHASE-3-READINESS.md` §2.10 had to be corrected for.
+
+**Two decisions, and the boundary around them matters as much.** Most of what building
+this settled is implementation detail that does not belong in this record. *What P14 does
+not claim*, below, lists those and why each is replaceable without an entry here.
+
+**P14.1 — The dedicated endpoint is the only writer, and no placement is written when
+an agent is created or registers.** *The product owner's instruction, 2026-12-01.*
+`03-API-AND-FRONTEND.md` §5's Island API table
+specifies the route; its prose said only that "autolayout runs on creation", which named
+no trigger, and `02-DATABASE.md` §6 - superseded, and bannered as such since
+2026-11-17 - placed a node when an agent registered. Three reasons the trigger is a
+client call rather than a lifecycle hook:
+
+- A placement written inside `POST …/agents` makes the one `INSERT` into `agents` able
+  to fail because a tile was taken. Creating an agent is a domain operation and must not
+  acquire a presentation table's constraints.
+- `08-PHASE-3-READINESS.md` §2.10 is the separation this phase is asked to keep. A
+  reducer or an ingest path that wrote a node would end it; an explicit route called by
+  a client keeps the dependency pointing one way.
+- The call is idempotent, so "call it when the island initialises a project's view" is a
+  complete rule. An agent registered since the last call gets its tile on the next one,
+  and a second call on a laid-out project writes nothing.
+
+**The permission is part of the decision.** Reading an island is `viewer+` and laying one
+out is `member+` - the split `01-DOMAIN-AND-PROTOCOL.md` §10 states for moving a node -
+so the island calls the route only for a caller who may write, and a viewer renders
+whatever placements exist. A viewer on a project nobody has laid out sees an empty island
+and must not be shown an error for it.
+
+**P14.2 — The project's `world_layouts` row is the lock every tile-choosing writer
+takes.** *Proposed by the implementer, approved by the product owner on 2026-12-02.*
+Inserted `ON CONFLICT DO NOTHING`, then selected `FOR UPDATE`:
+`EventRepository._ensure_cursor`'s idiom, one row per project as the serialisation point.
+`world_nodes_tile_key` can refuse a duplicate tile but cannot stop two callers
+*choosing* the same free one, because choosing a tile is a read of what is occupied
+followed by a write and the constraint only sees the write. **It binds every writer that
+chooses or changes a tile**, which today is the auto-layout and tomorrow is
+`PUT …/world/nodes/{kind}/{node_id}`, the route that moves a building onto one.
+`PUT …/world/layout` is the third, because shrinking a grid can strand a tile that is
+occupied. A districts or routes write touches no tile and needs the lock only if it ever
+starts to - this is a rule about tile choice, not a rule about writing.
+
+**What the lock buys today, stated exactly.** Two callers with the same view of a project
+would agree without it - the placements read gives them the same list, the assignment is
+deterministic, and the conflict target on `(project_id, node_kind, node_id)` absorbs the
+duplicate write. It earns its place against a caller whose list differs: an agent
+registered between the two reads, or a future node route moving a building onto the tile
+another caller is about to choose. **No test pins it.**
+`test_two_simultaneous_layouts_place_each_agent_exactly_once` runs two real transactions
+and asserts the outcome, and its docstring says plainly that the case would pass without
+the lock - which is a reading of the code, not a run with the lock removed. The test that
+would pin it holds the layout row in a side session and asserts the call waits; it is not
+written.
+
+### What P14 does not claim
+
+Each of these was settled by building the endpoint and is **deliberately not** an
+architecture decision - a later change to any of them needs no entry here.
+
+- **Row-major assignment in agent-id order.** What is required is only that it be
+  deterministic, and the reason is narrow: `AgentRepository.list_all` orders by
+  `registered_at`, which two agents created in one transaction share, so the listing's
+  order is not total and a layout resting on it could not be asserted. The arrangement
+  itself is plain because a pleasing one is a design decision and the art is Phase 9.
+- **`building_kind` from the agent's own `agents.kind`, with `workshop` as the
+  fallback.** Recorded in `03-API-AND-FRONTEND.md` §5, where the island's obligation
+  lives: `agents.kind` is unvalidated free text, so the sprite set needs a fallback for a
+  value it does not recognise. It is a default rather than a vocabulary - nothing
+  validates the two against each other - and it is the one place where a domain column
+  feeds a presentation table, which is worth watching and is not yet worth a decision.
+- **A full grid places what fits and succeeds.** 24 by 24 is 576 tiles, so this is the
+  far edge; refusing the whole request would leave the island that did fit unbuilt, and
+  laying out again after the grid grows places the remainder.
+- **200 with the read's body rather than 201.** Recorded at `03-API-AND-FRONTEND.md`
+  §5's Island API table. The route addresses no new resource and a second call creates
+  nothing.
+- **It ticks no island acceptance box.** All four are claims about what the island
+  renders, Phase 3 stays at 33 of 38, and T14's `world/phaser/` deletion gate is
+  untouched. What this removed is a precondition, not a criterion.

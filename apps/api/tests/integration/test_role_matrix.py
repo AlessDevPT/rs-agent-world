@@ -292,11 +292,13 @@ ENDPOINTS = [
         MemberRole.ADMIN,
         {"outcome": "failed", "note": "Resolved while checking the role matrix."},
     ),
-    # ---- Phase 3 / the island's read side ---------------------------------
+    # ---- Phase 3 / the island ---------------------------------------------
     # `world.read` is a viewer's, because looking at an island is reading.
-    # Moving a building is `world.update` and a member's, and has no row here
-    # until a route issues it.
+    # The auto-layout writes placements, so it is `world.update` and a
+    # member's - the same split `01-DOMAIN-AND-PROTOCOL.md` §10 states for
+    # moving a node, whose own route arrives with the client that drags.
     Endpoint("GET", "/v1/projects/{project}/world", MemberRole.VIEWER),
+    Endpoint("POST", "/v1/projects/{project}/world/autolayout", MemberRole.MEMBER),
     # ---- Phase 3 / the realtime spine -------------------------------------
     # R4 and R2: the stream's authorization is an `Action` with a row here,
     # and it is `viewer` because watching is reading - every channel carries

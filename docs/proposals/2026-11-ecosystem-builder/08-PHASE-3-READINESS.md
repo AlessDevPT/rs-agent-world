@@ -147,20 +147,34 @@ architecture is intended, not implemented.
 
 - Four presentation tables (`world_layouts`, `world_districts`, `world_nodes`,
   `world_routes`), all RLS-forced and tenant-isolated.
-- **No reducer, service or ingest path writes a `world_*` table.** Confirmed by search,
-  and re-confirmed on 2026-12-01: nothing under `apps/api/src/` writes one at all, which
-  is also why the read endpoint added that day answers `null` and `[]`. Every `INSERT
-  INTO world_*` in the repository is test setup written as raw SQL, in exactly three
-  files: `test_world_separation.py`, `test_world_api.py` and `test_realtime_gateway.py`.
-- **Corrected 2026-12-01.** `domain/` no longer matches only enum names. Step 7 added
-  `World`, `WorldLayout` and `WorldPlacement` to `domain/entities.py`, and four modules
-  now read `world_layouts` and `world_nodes`: `repositories/world.py`,
-  `services/world.py`, `api/v1/world.py` and `api/ws/frames.py` for the snapshot's
-  `world` key. All four are read-only. `repositories/world.py` holds every island query,
+- **No reducer and no ingest path writes a `world_*` table.** Confirmed by search and
+  re-confirmed on 2026-12-02. **One service now does, and this bullet used to say none
+  did** - it read "No reducer, service or ingest path", which was true until step 8.
+  `WorldService.autolayout` writes `world_layouts` and `world_nodes` through
+  `WorldRepository.ensure_layout` and `.place`, reached only from
+  `POST /v1/projects/{id}/world/autolayout`, and it is the first and only production
+  write path to any of the four tables. What the criterion is actually about survives
+  intact and is worth stating as the three separate facts it is: no reducer, dispatch or
+  `advance()` path calls `UnitOfWork.world()`; that write emits no `events` row and no
+  `audit_log` row, asserted by counting both either side of the call; and no agent
+  operation - create, register, archive, restore - touches a `world_*` row, so the one
+  `INSERT` into `agents` cannot fail on a taken tile. Outside `apps/api/src/`, every
+  `INSERT INTO world_*` is still test setup written as raw SQL, in the same three files:
+  `test_world_separation.py`, `test_world_api.py` and `test_realtime_gateway.py`.
+- **Corrected 2026-12-01, amended 2026-12-02.** `domain/` no longer matches only enum
+  names. Step 7 added `World`, `WorldLayout` and `WorldPlacement` to
+  `domain/entities.py`, and four modules read `world_layouts` and `world_nodes`:
+  `repositories/world.py`, `services/world.py`, `api/v1/world.py` and
+  `api/ws/frames.py` for the snapshot's `world` key. **Only one of the four is still
+  read-only**, and that is the amendment: `api/ws/frames.py` reads. The repository and
+  the service write, and `api/v1/world.py` is where the write is exposed.
+  `repositories/world.py` holds every island query and every island write,
   and the two callers of `UnitOfWork.world()` are that service and that snapshot - the
   unit of work imports the class, as it imports every repository, but no reducer,
   dispatch or `advance()` path calls it. That is this criterion's backend half; the
-  criterion itself is about the frontend being deletable.
+  criterion itself is about the frontend being deletable, and T14's box for it -
+  "Deleting `world/phaser/` leaves the backend suite and the non-world web suite green" -
+  is still open and will stay so until there is a `world/phaser/` to delete.
 - Tests assert both directions: no presentation table carries execution state, and no
   execution table references a presentation table.
 - `test_an_agent_keeps_its_node_when_it_goes_offline_or_is_archived` and
@@ -312,6 +326,15 @@ is built.
 Carried over and still true; `test_deleting_an_agent_leaves_its_node_behind` asserts the
 current leaky behaviour rather than the desired one. `world_nodes.node_id` is polymorphic,
 so no foreign key can clean up. Phase 3 owes a reconciliation path.
+
+**Still unreachable in production on 2026-12-02, and worth re-checking rather than
+assuming.** The auto-layout now writes nodes, so the orphan this entry describes has
+become possible to create for the first time - except that nothing hard-deletes an agent:
+`DELETE /v1/projects/{id}/agents/{id}` archives, `AgentRepository` has `archive` and
+`restore` and no `delete`, and an archived agent is meant to keep its node and render
+shuttered. The entry therefore stays a debt rather than a defect, and it becomes a defect
+the day a hard delete lands - which is the obligation `01-DOMAIN-AND-PROTOCOL.md` §10
+records: the delete path must remove the node in the same transaction as the domain row.
 
 ### D12 — `.shell__mark` contrast
 

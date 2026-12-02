@@ -1,8 +1,13 @@
-"""The island's read endpoint, and the view model it owns.
+"""The island's endpoints, and the view model they own.
 
-`GET /v1/projects/{project_id}/world` at viewer+. One route, matching step 7
-of Phase 3; the `PUT` and `DELETE` routes `03-API-AND-FRONTEND.md` lists
-arrive with the client that issues them.
+`GET /v1/projects/{project_id}/world` at viewer+, and
+`POST /v1/projects/{project_id}/world/autolayout` at member+. The two differ
+by exactly the permission `01-DOMAIN-AND-PROTOCOL.md` §10 names - looking is
+`world.read` and a viewer's, changing a placement is `world.update` and a
+member's - and they answer with the same body, because what an auto-layout
+returns is the island it just built. The `PUT` and `DELETE` routes
+`03-API-AND-FRONTEND.md` §5 lists beside them arrive with the client that
+issues them.
 
 **These views are the `world` snapshot key.** `api/ws/frames.py` builds that
 key from `WorldView.of` rather than from a shape of its own, so the socket and
@@ -114,9 +119,10 @@ class PlacementView(BaseModel):
 class WorldView(BaseModel):
     """One project's island.
 
-    `layout` is `null` for a project nobody has laid out, which is every
-    project today: nothing in this release writes a `world_*` row. The key is
-    present and null rather than absent, for the reason
+    `layout` is `null` until somebody lays the island out. That is still
+    every project in a deployment, because the only writer is the
+    auto-layout below and nothing invokes it automatically - a client has to
+    ask. The key is present and null rather than absent, for the reason
     `21-M5-REALTIME-SPINE.md` gives about the snapshot's empty keys - a client
     that must discover which keys exist is a client that breaks when one
     appears.
@@ -143,3 +149,24 @@ async def read_world(
     service: WorldServiceDep,
 ) -> WorldView:
     return WorldView.of(await service.read(principal, project_id))
+
+
+@router.post(
+    "/autolayout",
+    response_model=WorldView,
+    summary="Place every agent that has no tile yet",
+)
+async def autolayout(
+    project_id: UUID,
+    principal: CurrentUser,
+    service: WorldServiceDep,
+) -> WorldView:
+    """200 and the island, not 201 and a location.
+
+    It creates rows, but it is not a factory for a resource a client then
+    addresses: the thing it builds *is* `GET …/world`, so the useful answer
+    is that body. It is also idempotent - a second call on a laid-out project
+    writes nothing and returns the same island - and a 201 would claim a
+    creation that did not happen.
+    """
+    return WorldView.of(await service.autolayout(principal, project_id))

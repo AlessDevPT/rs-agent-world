@@ -398,13 +398,23 @@ The island as an editor over the definition graph. No animation, no execution st
 | Gesture | Intent | Becomes |
 |---------|--------|---------|
 | drag a building from the palette onto a tile | `CreateAgent` | `POST /v1/projects/{id}/agents` + a placement |
-| drag an existing building | `MovePlacement` | `PUT /v1/projects/{id}/world/placements/{node}` |
+| drag an existing building | `MovePlacement` | `PUT /v1/projects/{id}/world/nodes/{kind}/{node_id}` |
 | drag from one building to another | `CreateConnection` | `POST /v1/connections`, kind inferred from the pair |
 | drag onto a factory | `AssignStep` | `PUT /v1/workflows/{id}/draft` |
 | click a building | `OpenInspector` | opens the panel — no call |
 | drop a portal | `CreateIntegration` | starts the guided connection flow |
 | drop a signal tower | `CreateTrigger` | opens the trigger form |
 | delete | `DeleteNode` | `DELETE`, with a confirmation naming what depends on it |
+
+**`MovePlacement`'s path corrected 2026-12-02.** This row said
+`PUT …/world/placements/{node}` while the Island API table below says
+`PUT …/world/nodes/{kind}/{node_id}`, and the contradiction resolves without a product
+decision: `world_placements` is the superseded design this proposal replaced — §10 of
+`01-DOMAIN-AND-PROTOCOL.md` turns that one table, keyed on `agent_id`, into four — and a
+path with no `{kind}` cannot address a `world_nodes` row at all, since its key is
+`(project_id, node_kind, node_id)` and six kinds share the id column. The API table is
+the normative list, I1/I2's own milestone table below writes `MovePlacement` as
+`PUT …/world/nodes/…` too, and this row was a leftover.
 
 Two honesty rules, both enforced by `validate`:
 
@@ -505,8 +515,35 @@ What that buys the frontend:
 - **Status arrives at render time**, as `projectLive`'s second argument, never from the
   layout tables.
 
-Autolayout runs on creation so the island is never empty, and a manual placement sets
+Autolayout exists so the island is never empty, and a manual placement sets
 `auto_assigned = false` and is then never overwritten — the existing rule, unchanged.
+
+**What "runs on creation" means, settled on 2026-12-02.** This sentence used to say
+"autolayout runs on creation", which named no trigger: the endpoint below is the only
+write path, nothing calls it when a project or an agent is created, and nothing should —
+a placement written by `POST …/agents` would make the one `INSERT` into `agents` able to
+fail because a tile was taken, and would put a presentation write inside a domain
+operation. **The island calls it**, at the point where it initialises a project's view,
+and the rule it has to respect is the permission: the route is `member+` while reading an
+island is `viewer+`, so a viewer renders whatever placements exist and never attempts the
+write. The call is idempotent and cheap to repeat, which is what makes "call it on
+initialisation" a safe rule rather than a race: an agent registered since the last call
+gets its tile on the next one.
+
+**What the backend decides, and what it leaves to the island.** The endpoint gives every
+agent without a node a free tile, deterministically — row-major across the grid, in
+agent-id order — and copies the agent's own `agents.kind` into `building_kind`. That
+column is unvalidated free text, so **the sprite set must have a fallback for a
+`building_kind` it does not recognise**; an unknown `kind` must render as the default
+building rather than as nothing. A grid with fewer free tiles than agents places what
+fits and succeeds, so growing the grid and calling again places the remainder.
+
+**What it does for an archived agent, stated without overstating it.** Nothing removes a
+node, so a placed agent keeps its tile through being archived and restored — which is
+the guarantee two bullets up, and what `test_world_separation.py` pins. The auto-layout
+places only the agents the default listing returns, so an agent archived *before* it was
+ever placed gets no tile, and gets one on the first call after it is restored. Restoring
+an agent does not place it; the next auto-layout does.
 
 ### Island API
 
@@ -519,6 +556,12 @@ Autolayout runs on creation so the island is never empty, and a manual placement
 | `PUT` | `/v1/projects/{id}/world/routes/{kind}/{route_id}` | member+ |
 | `GET` `POST` `PATCH` `DELETE` | `/v1/projects/{id}/world/districts` | member+ |
 | `POST` | `/v1/projects/{id}/world/autolayout` | member+ |
+
+**Two of these are built.** The `GET` landed on 2026-12-01 and the auto-layout on
+2026-12-02; the five remaining write rows arrive with the client that issues them. The
+auto-layout answers **200** with the `GET` body rather than 201 with a location — it
+addresses no new resource, the thing it builds *is* the island, and a second call writes
+nothing — which this table did not say and now does.
 
 `DELETE` on a node removes the placement, not the agent. The confirmation dialog says so,
 because "delete" on a building is the single most likely place for a user to destroy

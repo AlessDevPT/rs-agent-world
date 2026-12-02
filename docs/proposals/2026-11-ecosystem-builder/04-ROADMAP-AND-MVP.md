@@ -397,13 +397,21 @@ The first phase where something runs, and the first where something is visible.
 > `world_routes`, `world_districts` and `world_layouts` tables exist with no endpoints
 > in front of them.
 >
-> **Still true on 2026-12-01, with one exception.** `GET /v1/projects/{id}/world` now
-> reads `world_layouts` and `world_nodes` - step 7 of `docs/STATUS.md` §5. Nothing
-> writes those tables and Track B itself is untouched, so every item below is still open
-> except the minimal pages, which closed on 2026-11-20 and say so at that bullet.
+> **Still true on 2026-12-02, with two exceptions, both backend.**
+> `GET /v1/projects/{id}/world` reads `world_layouts` and `world_nodes` - step 7 of
+> `docs/STATUS.md` §5 - and `POST /v1/projects/{id}/world/autolayout` at `member` writes
+> them, which is step 8's backend slice and the first production write path to a `world_*`
+> table. **Track B itself is untouched**, so every item below is still open except the
+> minimal pages, which closed on 2026-11-20 and say so at that bullet.
 - `world/types.ts`, `projector/projectBuild` + `projectLive`, `interpreter/`, `dispatch/`,
   `phaser/`, `bridge/` — the final architecture, minimal content.
 - Static isometric grid, one sprite per `building_kind`, agents placed from `world_nodes`.
+  **The auto-layout must be called for there to be any**, and it is `member+`: the island
+  calls it where it initialises a project's view, and a `viewer` reads whatever is there
+  rather than attempting a write that would 403. `building_kind` arrives as the agent's
+  own `agents.kind`, which is unvalidated free text, so the sprite set needs a documented
+  fallback for a value it does not know — one unrecognised `kind` must not leave a
+  building unrendered.
 - Click to select → inspector panel → **the real agent form in Simple mode**.
 - Status rendered from live WebSocket deltas.
 - Build / Live toggle, distinct from the start: Build allows select; Live is read-only.
@@ -473,11 +481,12 @@ The first phase where something runs, and the first where something is visible.
       The realtime spine (R1-R14) it needs **landed on 2026-11-26**, including the
       `agents` channel its statuses arrive on, and the `world/nodes` read API **landed
       on 2026-12-01** - `GET /v1/projects/{id}/world`, which is also what the snapshot's
-      `world` key now carries. What is missing is no longer a route but the rows:
-      nothing writes `world_nodes`, so "placed from `world_nodes`" has nothing to place
-      until either the write routes come forward from I2 or the specified autolayout
-      gets built - `02-DATABASE.md` §6 places a node **when an agent registers**, which
-      is where a writer belongs, and not on project creation.
+      `world` key now carries. **The writer landed on 2026-12-02**: the auto-layout
+      `03-API-AND-FRONTEND.md` §5's Island API table specifies,
+      `POST /v1/projects/{id}/world/autolayout` at `member`, which places every agent
+      that has no node. Nothing places a node when an agent registers, and nothing
+      brought the I2 write routes forward. **What is missing is this box's own half** -
+      Track B - plus the call: the route has no caller until the island issues one.
 - [ ] Each rendered status **equals** the status the REST view reports for that agent, and
       a change arrives as a delta with no reload.
       **Open. Added 2026-11-20.** The box above says "with their real statuses", which a
@@ -1299,7 +1308,8 @@ Hard dependencies, the ones that cannot be reordered:
 |------------|-----|
 | B needs A's model and WebSocket | the island renders real objects from the first commit; there is no mock path |
 | I1 needs the realtime spine (R1-R14) | the island's statuses are deltas and R14 forbids a mock path, so the feed exists before the first sprite |
-| I1 needs a `world/nodes` read API | placements are rows in `world_nodes`. **Satisfied 2026-12-01** by `GET /v1/projects/{id}/world`. What I1 needs next is a *writer* for those rows: `02-DATABASE.md` §6 and `03-API-AND-FRONTEND.md` §5 specify autolayout placing a node when an agent registers, nothing implements it, and this table never listed it |
+| I1 needs a `world/nodes` read API | placements are rows in `world_nodes`. **Satisfied 2026-12-01** by `GET /v1/projects/{id}/world` |
+| I1 needs a *writer* for those rows | a read API over empty tables renders an empty island. **Satisfied 2026-12-02** by `POST /v1/projects/{id}/world/autolayout` at `member`, the route `03-API-AND-FRONTEND.md` §5's Island API table specifies. **This row is new**: the table listed the read API and not the writer behind it, which is how the writer went unnoticed until step 7 looked for it. **What is left is not a dependency but a call**: the route runs when a client asks, so I1 must ask |
 | C needs A's definition CRUD and `validate` | the builder is a client of the ordinary services and must not propose what cannot run |
 | C's preview needs B's I2 | a plan shown as a diagram needs a diagram to show it on; without I2 the prototype falls back to the list view, which is a usable degradation |
 | Phase 8 before Phase 9 | the plain workspace must be proved usable before the island gets its polish, or the island becomes load-bearing |
