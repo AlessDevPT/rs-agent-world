@@ -48,6 +48,7 @@ import {
   type ModelProfile,
   type UpdateModelProfileBody,
 } from "@/lib/api/model-profiles";
+import { mintStreamTicket, type StreamTicket } from "@/lib/api/realtime";
 import {
   createApiKey,
   createProject,
@@ -743,4 +744,66 @@ export async function testAgentAction(
   }
   revalidatePath(agentDetailPath(workspaceId, projectId, agentId));
   return { ok: true, execution };
+}
+
+// --------------------------------------------------------------- realtime ---
+
+/**
+ * Mint a ticket for this project's live stream. `viewer`.
+ *
+ * **A server action rather than a client fetch, and that is the whole point.**
+ * The access token lives in a cookie and has never crossed into the browser's
+ * JavaScript - no client component in this codebase takes one - and a socket
+ * cannot carry it anyway, since a browser may not set a header on a
+ * WebSocket. So the browser asks for a *ticket*: this runs on the server where
+ * the cookie is, exchanges the token for a sixty-second single-use string, and
+ * hands back only that.
+ *
+ * **The session is re-read on every mint, which is why this is not a prop.**
+ * `requireSession` reads the cookie at call time and `middleware.ts` refreshes
+ * an expiring token, so by inspection a page that has been open for an hour
+ * still mints - that chain is read off the code, not observed on a running
+ * page. A ticket passed down as a prop at render time would be stale sixty
+ * seconds later and spent after the first connection, which is exactly when a
+ * reconnect needs a new one.
+ *
+ * **Three outcomes, and a caller has to handle all three.** `{ ok: true }`
+ * with the ticket; an `ActionFailure` carrying the API's `status`, which for
+ * this route means 404 for a project the caller cannot see (403 is
+ * unreachable - `realtime.subscribe` is `viewer`, the floor, so a member of
+ * any role passes and a non-member 404s first), 429 or 5xx for a server that
+ * is unwell; or **a rejected promise**, because `requireSession` works by
+ * throwing Next's `redirect`. A client component must rethrow that rather
+ * than reading it as a failure - `unstable_rethrow`, the way
+ * `finishTest` in `lib/agents/test-panel.ts` already does.
+ *
+ * **And that last one is sharper than it looks for a reconnect.**
+ * `requireSession` calls `GET /v1/me` first, so a mint is two API calls, and
+ * `readSession` turns an unreachable API into `api-unreachable`, which
+ * `guardDestination` answers by redirecting to `/`. A reconnect fires exactly
+ * when the API may be restarting - so a timer-driven mint during an outage
+ * navigates the page away instead of returning a failure to retry. That is
+ * the inherited behaviour of every action here and it is recorded rather than
+ * worked around: changing it means `readSession` and a typed failure, which is
+ * a product decision about what a dropped socket should do to a page.
+ *
+ * Nothing is revalidated: no route's data changed, and a socket opening is not
+ * something a server render has anything to say about.
+ *
+ * **The ticket is returned in the result and must go no further.** It is a
+ * credential - narrow and short-lived, but a key to a project's live state -
+ * so the caller spends it on one connection and keeps it out of logs, URLs it
+ * stores, and anything it reports to a user.
+ */
+export async function mintStreamTicketAction(
+  projectId: string,
+): Promise<ActionResult<{ ticket: StreamTicket }>> {
+  const { token } = await requireSession();
+  let ticket: StreamTicket;
+  try {
+    ticket = await mintStreamTicket(token, projectId);
+  } catch (error) {
+    return failure(error);
+  }
+  return { ok: true, ticket };
 }
