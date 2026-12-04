@@ -99,6 +99,7 @@ describe("the middleware matcher", () => {
     ["a workspace", `/w/${WORKSPACE}`],
     ["its keys page", `/w/${WORKSPACE}/keys`],
     ["a project's agents", `/w/${WORKSPACE}/p/${PROJECT}/agents`],
+    ["a project's island", `/w/${WORKSPACE}/p/${PROJECT}/island`],
     ["onboarding", "/onboarding"],
     ["the sign-in page", "/login"],
     ["the root", "/"],

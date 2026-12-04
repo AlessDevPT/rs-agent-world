@@ -435,6 +435,11 @@ The first phase where something runs, and the first where something is visible.
 > The renderer is three.js via `@react-three/fiber` and `@react-three/drei`. Neither is
 > in a `package.json`. Zustand stays out. Nothing is mounted, and no acceptance box
 > below moves.
+>
+> **Corrected 2026-12-04, island page.** `/w/{ws}/p/{p}/island` mounts
+> `RealtimeProvider` and calls `POST …/world/autolayout` once for a member whose
+> snapshot has no placements. The page shows connection state and counts. No scene
+> is mounted, and no acceptance box below moves. The count stays 33 of 38.
 - `world/types.ts`, `projector/projectBuild` + `projectLive`, `interpreter/`, `dispatch/`,
   `phaser/`, `bridge/` — the final architecture, minimal content.
   **Renamed 2026-12-04 (P16):** `phaser/` in this line is `scene/`.
@@ -529,6 +534,11 @@ The first phase where something runs, and the first where something is visible.
       `world/interpreter/` does not exist to produce. **And the source search needs a
       qualifier**: the projector's tests are co-located under `apps/web/world/`, so a
       search for a mock data path must exclude `*.test.ts` or it will hit their fixtures.
+      **Corrected 2026-12-04, island page.** The page and the auto-layout call now exist:
+      `/w/{ws}/p/{p}/island` mounts the provider and asks once, for a member, when the
+      snapshot has no placements (`tests/island-live-world.test.ts`,
+      `tests/autolayout-actions.test.ts`). It shows counts, not agents, and it does not
+      open the configuration form, so this box stays open.
 - [ ] Each rendered status **equals** the status the REST view reports for that agent, and
       a change arrives as a delta with no reload.
       **Open. Added 2026-11-20.** The box above says "with their real statuses", which a
@@ -537,7 +547,10 @@ The first phase where something runs, and the first where something is visible.
       **Still open on 2026-12-04.** The delta path is built end to
       end - the `agents` channel, `lib/realtime/`'s store folding `agent.updated` onto
       the agent, and a projector that reads `status` straight off it - and **no page
-      mounts the provider**, so no delta reaches a renderer. Equality is structural
+      mounts the provider**, so no delta reaches a renderer.
+      **Corrected 2026-12-04, island page.** The island page mounts the provider. It
+      renders no agent status, so equality against the REST view is still unshown and
+      this box stays open. Equality is structural
       rather than coincidental: `AgentInput` is a narrowed subset of the wire `Agent` in
       the wire's own spelling, checked by `world/types.test.ts`, so the island cannot
       read a different field than the REST view reports.

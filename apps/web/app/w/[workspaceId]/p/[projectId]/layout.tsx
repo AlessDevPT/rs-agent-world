@@ -72,7 +72,13 @@ export default async function ProjectLayout({
         </Link>{" "}
         <span className="muted">
           / <code>{project.slug}</code>
-        </span>
+        </span>{" "}
+        <Link
+          className="workspace-bar__link"
+          href={`/w/${workspaceId}/p/${projectId}/island`}
+        >
+          Island
+        </Link>
       </nav>
 
       {children}

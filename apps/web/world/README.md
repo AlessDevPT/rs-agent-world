@@ -9,7 +9,10 @@
 > **Gesture layer, same day.** `interpreter/` and `dispatch/` are in. A gesture becomes
 > intents, and dispatch turns an intent into an effect through an action the page
 > injects. Dispatch does not fetch and does not import the API client. No box moves:
-> nothing here is on screen.
+> nothing in this directory is on screen.
+>
+> **Noted 2026-12-04, after the island page.** `/w/{ws}/p/{p}/island` exists. It does
+> not import `world/`. It calls `autolayoutAction` directly.
 >
 > **Renderer, same day (P16).** The quarantined visual directory is `world/scene/`, not
 > `world/phaser/`. The renderer is three.js via `@react-three/fiber` and

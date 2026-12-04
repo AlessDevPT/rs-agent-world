@@ -27,8 +27,10 @@
  * `AgentView`, `ExecutionView` and `ExecutionStepView` are the same models the
  * routes return - `frames.py` dumps those very classes - so `Agent`,
  * `Execution` and `ExecutionStep` are imported from `lib/api/` rather than
- * restated. Four shapes have no REST client type yet and are defined below:
- * workflow, connection, the raw event and the world. They are defined *here*,
+ * restated. The world is the same kind of share: `WorldView` in
+ * `lib/api/world.ts` is re-exported below, because the snapshot's `world` key
+ * and `GET …/world` are one body. Three shapes still have no REST client and
+ * are defined here: workflow, connection and the raw event. They live here,
  * not in `world/types.ts`, because they are the wire as it arrives; the
  * island's own `WorldState` is a projection of them and is another slice's.
  *
@@ -55,6 +57,7 @@
 
 import type { Agent, JsonObject } from "@/lib/api/agents";
 import type { Execution, ExecutionStep } from "@/lib/api/executions";
+import type { WorldView as WorldSnapshot } from "@/lib/api/world";
 
 // ---------------------------------------------------------------- channels ---
 
@@ -212,73 +215,16 @@ export interface StepUpdate extends ExecutionStep {
   readonly execution_id: string;
 }
 
-/** `WorldNodeKind`, from `domain/enums.py`. A native enum, so this is total. */
-export type WorldNodeKind =
-  | "agent"
-  | "workflow"
-  | "integration"
-  | "knowledge_source"
-  | "trigger"
-  | "approval_desk";
-
 /**
- * `LayoutView` - the island's ground.
+ * The island's wire types, owned by `lib/api/world.ts`.
  *
- * `tiles` and `landmarks` are `list[Any]` on the server: terrain is the
- * island's own vocabulary and no backend code reads either, so typing their
- * elements here would be inventing a schema. The projector owns that.
+ * Re-exported so a frame parser and a REST caller name one `WorldView`.
+ * `WorldSnapshot` is that view as the snapshot's `world` key. There is still
+ * no world delta: a `world_*` write appends no `events` row, so a placement
+ * created mid-session does not arrive here.
  */
-export interface WorldLayout {
-  readonly theme: string;
-  readonly grid_width: number;
-  readonly grid_height: number;
-  readonly tiles: readonly unknown[];
-  readonly landmarks: readonly unknown[];
-  readonly camera: JsonObject;
-}
-
-/**
- * `PlacementView` - where one object stands, and how to draw it.
- *
- * `node_kind` and `node_id` are how a client joins this to the thing it
- * places, against the agents it already holds. `building_kind` is free text
- * derived from `agents.kind`, so a sprite set needs a fallback for a value it
- * does not recognise - an unknown kind must not leave a building unrendered.
- */
-export interface WorldPlacement {
-  readonly node_kind: WorldNodeKind;
-  readonly node_id: string;
-  readonly district_id: string | null;
-  readonly tile_q: number;
-  readonly tile_r: number;
-  readonly width: number;
-  readonly height: number;
-  readonly rotation: number;
-  readonly z_order: number;
-  readonly building_kind: string;
-  readonly character_kind: string | null;
-  readonly accent_color: string | null;
-  readonly icon: string | null;
-  readonly scale: number;
-  readonly auto_assigned: boolean;
-  readonly hidden: boolean;
-}
-
-/**
- * `WorldView` - the snapshot's `world` key, equal to `GET …/world`'s body.
- *
- * `layout` is `null` until somebody lays the island out, which is still every
- * project in every deployment: the only writer is
- * `POST /v1/projects/{id}/world/autolayout` and nothing invokes it
- * automatically. **There is no world delta**, because a `world_*` write
- * appends no `events` row for a frame to be built from - so a placement
- * created mid-session does not arrive here, and a client that calls the
- * auto-layout reads the result of its own call.
- */
-export interface WorldSnapshot {
-  readonly layout: WorldLayout | null;
-  readonly placements: readonly WorldPlacement[];
-}
+export type { WorldSnapshot };
+export type { WorldLayout, WorldNodeKind, WorldPlacement } from "@/lib/api/world";
 
 /**
  * The snapshot's `data`: every documented key, present even when empty.

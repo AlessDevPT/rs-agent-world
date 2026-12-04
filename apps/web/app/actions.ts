@@ -49,6 +49,7 @@ import {
   type UpdateModelProfileBody,
 } from "@/lib/api/model-profiles";
 import { mintStreamTicket, type StreamTicket } from "@/lib/api/realtime";
+import { autolayoutWorld, type WorldView } from "@/lib/api/world";
 import {
   createApiKey,
   createProject,
@@ -806,4 +807,36 @@ export async function mintStreamTicketAction(
     return failure(error);
   }
   return { ok: true, ticket };
+}
+
+// ------------------------------------------------------------------ island ---
+
+/**
+ * Lay out this project's island. `member`.
+ *
+ * **The session is re-read on every call**, the same reason the ticket mint
+ * is an action and not a prop: the token lives in a cookie, and a page that
+ * has been open long enough for middleware to refresh it must present the
+ * new one. The role is not checked here. Auto-layout is `member` on the
+ * endpoint, and a viewer who reaches this action is refused by it — a hidden
+ * control is a convenience, not a boundary.
+ *
+ * **Nothing is revalidated.** A world write appends no `events` row, and the
+ * island page does not read the world during render: it holds this response
+ * and the stream. Discarding a cache that does not contain the island would
+ * claim a server render had changed when it had not.
+ *
+ * The body comes back on `{ ok: true }` because the response is the only
+ * copy of the layout. The socket will not deliver it.
+ */
+export async function autolayoutAction(
+  projectId: string,
+): Promise<ActionResult<{ world: WorldView }>> {
+  const { token } = await requireSession();
+  try {
+    const world = await autolayoutWorld(token, projectId);
+    return { ok: true, world };
+  } catch (error) {
+    return failure(error);
+  }
 }

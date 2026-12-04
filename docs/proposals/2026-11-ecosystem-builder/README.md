@@ -13,7 +13,10 @@
 > 2026-12-02 — then the browser's realtime client on 2026-12-03 and the projector
 > (`world/types.ts`, `world/projector/`) on 2026-12-04. None of it is mounted: no page
 > constructs the realtime provider, and `interpreter/`, `dispatch/`, `phaser/` and
-> `bridge/` do not exist. All four island acceptance boxes are claims about what renders,
+> `bridge/` do not exist.
+> **Corrected 2026-12-04, island page.** `/w/{ws}/p/{p}/island` mounts the provider
+> and calls auto-layout once for a member on an empty snapshot. It shows counts.
+> No scene is mounted. All four island acceptance boxes are claims about what renders,
 > so Phase 3 stands at **33 of 38** and the minimal pages are the half of Track B that is
 > closed. Parts of Phase 4's Track A landed early, which that phase's section records.
 >
