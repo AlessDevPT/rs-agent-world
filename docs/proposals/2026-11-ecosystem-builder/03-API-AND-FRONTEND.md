@@ -372,6 +372,15 @@ projectLive(definition: DefinitionState, execution: ExecutionState,
 interpret(gesture: Gesture, context: WorldContext): Intent[]
 ```
 
+**`projectLive`'s signature, amended 2026-12-04.** The implementation takes
+`projectLive(definition, layout)`. At I1 an agent's `status` is folded onto the agent
+and arrives on an `agent.updated` delta, so the definition view already carries
+everything Live Mode draws; `execution` is added when I2 lights the running workflow's
+factory, and `recent` with the event-keyed animations of I2 and Phase 9. The reasoning
+is P15 in [`07-DECISION-RECORD.md`](07-DECISION-RECORD.md), which also supersedes this
+section's later "status arrives at render time, as `projectLive`'s second argument":
+status arrives in the definition view. `interpret`'s signature is unbuilt and unchanged.
+
 ```
 world/
   types.ts          WorldState, WorldEntity, AnimationIntent, Gesture, Intent

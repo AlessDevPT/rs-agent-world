@@ -17,8 +17,22 @@
 > `/v1/tasks/*` and `/v1/projects/{id}/tasks` route, the event, log, metric and
 > export reads, `GET /v1/projects/{id}/overview`, the `/world` routes, the
 > integration and webhook routes, `POST /v1/hooks/{integration_id}`,
-> `GET /v1/adapters`, and the whole of §6 Realtime - there is no WebSocket and no
-> `ws-ticket`.
+> `GET /v1/adapters`, and the §6 Realtime *frames* - `task.updated`, `tasks`, `runs` and
+> `world.updated` are not served and the taxonomy moved on.
+>
+> **Two corrections to this list, both 2026-12-04.** A WebSocket and a `ws-ticket` have
+> been served since 2026-11-26 - `POST /v1/projects/{id}/ws-ticket` and
+> `GET /v1/ws/projects/{project_id}` - so "there is no WebSocket", which this banner
+> used to say of the whole of §6, was wrong from that day; what is superseded is the
+> frame list, and the served contract is `api/ws/frames.py`. And two `/world` routes are
+> now built, and §3.9 rather than §6 is where this document describes them:
+> `GET /v1/projects/{id}/world` and `POST /v1/projects/{id}/world/autolayout`, at the
+> paths and the roles §3.9's table gives (viewer+ and member+), on 2026-12-01 and
+> 2026-12-02. **The bodies differ**: `world_placements`, keyed on `agent_id`, became four
+> tables keyed on `(project_id, node_kind, node_id)`, so the response is node-shaped
+> rather than agent-shaped and §3.9's `PUT …/world/placements/{agent_id}` is superseded
+> by `PUT …/world/nodes/{kind}/{node_id}`, which is not built. `01-DOMAIN-AND-PROTOCOL.md`
+> §10 is the live schema.
 >
 > **Served, and not documented here:** workflows, versions, drafts, `validate`,
 > `publish` and `restore` (14 routes); executions - run, list, read, cancel;

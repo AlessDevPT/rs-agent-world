@@ -1,8 +1,14 @@
 # AgentWorld — what is built, and what is left
 
-> **Measured, not remembered.** Every claim here was checked against the worktree on
-> **2026-11-20**, at commit `ad4a189` plus the ledger reconciliation committed with this
-> file. Where a plan document disagreed with the code, the code won — and on 2026-11-20
+> **Measured, not remembered.** This file was first written against the worktree on
+> **2026-11-20**, at commit `ad4a189` plus the ledger reconciliation committed with it,
+> and is revised at each landing rather than rewritten.
+>
+> **Revised 2026-12-04**, at commit `ef5cc47` plus the frontend work described below,
+> which is in the worktree and lands with this edition. **What was re-measured that day
+> is the web app**: §2.2, §3.2, §4's web bullets, §5's step 8 and §6. The backend
+> sections carry the dates of their own landings.
+> Where a plan document disagreed with the code, the code won — and on 2026-11-20
 > the disagreements were written back into the plan: the eight decisions are P1-P8 in
 > [`proposals/2026-11-ecosystem-builder/07-DECISION-RECORD.md`](proposals/2026-11-ecosystem-builder/07-DECISION-RECORD.md)
 > §6.
@@ -27,7 +33,7 @@
 | **Phase 0** Foundations | ✅ complete | monorepo, compose stack, CI, green from a fresh clone |
 | **Phase 1** Tenancy and auth | ✅ complete | Supabase JWT, workspaces, members, roles, API keys, RLS |
 | **Phase 2** Core model and protocol | ✅ complete | 30 tables, 26 migrations, event sourcing, replay, outbox. 13 of 14 ledger criteria met, the 14th untestable until Phase 7 |
-| **Phase 3** Execution core + island skeleton | 🟡 **Track A mostly done, Track B not started** | Phase 3 is T0–T8 + T13. **33 of 38 ledger boxes ticked**: the 13 of the 2026-11-20 reconciliation, R1-R14 with the realtime spine on 2026-11-26, T13's three on 2026-11-28, T7a's two on 2026-11-29 — the second of those amended, because the event route it named folds into nothing — and T8's `on_failure = 'fail'` on 2026-11-30. The 5 open boxes: all four island boxes, and the live provider call — which T13 did not close, which now covers two providers, and which also wants a run trace no managed dispatch creates a `runs` row for. The `world/nodes` read API landed on 2026-12-01 and ticked **none** of them, which is what being step 7 rather than one of the 38 means: the four island boxes needed it, and they stay open because Track B has not started. The second blocker behind it — that nothing wrote a `world_*` row for an island to render — closed on 2026-12-02 with `POST /v1/projects/{id}/world/autolayout`, the first production write path to those tables. That ticked **none** of the 38 either: the island boxes are frontend boxes, and the route has no caller until the island calls it. |
+| **Phase 3** Execution core + island skeleton | 🟡 **Track A all but the live call, Track B started and rendering nothing** | Phase 3 is T0–T8 + T13. **33 of 38 ledger boxes ticked**: the 13 of the 2026-11-20 reconciliation, R1-R14 with the realtime spine on 2026-11-26, T13's three on 2026-11-28, T7a's two on 2026-11-29 — the second of those amended, because the event route it named folds into nothing — and T8's `on_failure = 'fail'` on 2026-11-30. The 5 open boxes: all four island boxes, and the live provider call — which T13 did not close, which now covers two providers, and which also wants a run trace no managed dispatch creates a `runs` row for. The `world/nodes` read API landed on 2026-12-01 and ticked **none** of them, which is what being step 7 rather than one of the 38 means: the four island boxes needed it, and they stay open because Track B has not started. The second blocker behind it — that nothing wrote a `world_*` row for an island to render — closed on 2026-12-02 with `POST /v1/projects/{id}/world/autolayout`, the first production write path to those tables. That ticked **none** of the 38 either: the island boxes are frontend boxes, and the route has no caller until the island calls it. **Track B stopped being empty on 2026-12-03**, and still ticks nothing: the web realtime client landed that day - `lib/realtime/`, the socket the statuses arrive over - and the island's projector on 2026-12-04, with the third G8 lint rule for `world/interpreter/**`. Three of the four boxes now have their logic written and unit-tested. **None of it is mounted**: no page constructs the provider, there is no `world/phaser/` and no scene, so nothing renders - and all four boxes are claims about what renders. |
 | **Phase 3a** Approvals, MCP tools, dispatchable agents | ⬜ not started | until it lands, consequential actions are refused at publish rather than gated |
 | **Phase 4** Vertical slice → M1 | 🟡 **partly built early** | multi-step, delegation, `agent.test` and `execution.cancel` all exist; its real remainder is the island's I2 and the builder prototype |
 | **Phases 5–11** | ⬜ not started | real workflows, approvals/tools/integrations, external agents, full workspace, full island, complete builder, hardening |
@@ -37,7 +43,12 @@ run, cancel, test and review agents and workflows. **The browser can now do all 
 too** — an agent can be created, edited, archived, restored, tested against a real model
 and watched through its executions, and a workspace's credentials and model profiles can
 be managed, without `curl`. What the browser still cannot do is see anything change
-without a reload: there is no realtime feed, and there is no island.
+without a reload, and there is still no island on screen. **That is no longer for want
+of a client.** `lib/realtime/` landed on 2026-12-03 - frames, store, ticket, socket,
+bounded reconnection and a React provider, 125 tests - and the island's projector on
+2026-12-04. Neither has a caller: nothing under `app/` mounts the provider, and no
+scene draws the projector's output. The distance between those two facts is what step 8
+has left.
 
 ---
 
@@ -106,10 +117,23 @@ application role cannot bypass RLS.
 | `/w/{ws}/p/{p}/agents/{id}/edit` | edit an agent |
 | `/w/{ws}/p/{p}/executions/{id}` | one execution and what its steps did |
 
-Typed clients for tenancy, agents, credentials, model profiles and executions; a
-problem-details-aware fetch wrapper; middleware that forwards the real return path so a
-deep link survives sign-in; **577 tests across 27 files** with `tsc --noEmit` and
-`eslint .` clean.
+Typed clients for tenancy, agents, credentials, model profiles, executions and the
+realtime ticket; a problem-details-aware fetch wrapper; middleware that forwards the
+real return path so a deep link survives sign-in; **728 tests across 35 files** with
+`tsc --noEmit` and `eslint .` clean.
+
+**Two module groups are built and reachable from no page**, which is why the page count
+above has not moved:
+
+- `lib/realtime/` (2026-12-03) - the WebSocket client: wire-frame parsing, the state
+  store, a single-use ticket minted through a server action, reconnection with bounded
+  backoff and jitter, and a `RealtimeProvider` over `useSyncExternalStore`. **125 tests
+  in 6 files.** No page mounts it, so no page sees a delta yet.
+- `world/types.ts` and `world/projector/` (2026-12-04) - the two pure projections,
+  `projectBuild` and `projectLive`, with the status and building look-up tables.
+  **26 tests in 2 files.** Nothing outside `world/` imports it. `world/interpreter/`,
+  `world/dispatch/`, `world/phaser/` and `world/bridge/` do not exist, and Phaser is in
+  no `package.json`.
 
 ### 2.3 Infrastructure
 
@@ -193,9 +217,15 @@ there is no `extend` or `renew` on a dispatch claim anywhere in `services/dispat
 `repositories/dispatches.py`. Small, and it belongs to a task otherwise closed, which is
 exactly how it went unlisted.
 
-### 3.2 Phase 3, Track B — nothing built
+### 3.2 Phase 3, Track B — started, rendering nothing
 
-`apps/web/world/` holds a README. Phaser and Zustand are in no `package.json`. Two of the
+**The pure half exists and the visible half does not.** `apps/web/lib/realtime/` landed
+on 2026-12-03 and `apps/web/world/` grew `types.ts` and `projector/` on 2026-12-04 — the
+two projections, the status and building tables, 151 tests between the two module groups.
+**Neither is reachable**: no page constructs `RealtimeProvider`, nothing outside `world/`
+imports the projector, and `interpreter/`, `dispatch/`, `phaser/` and `bridge/` do not
+exist. Phaser and Zustand are still in no `package.json` — Zustand deliberately, since
+the store is plain copy-on-write state read through `useSyncExternalStore`. Two of the
 four tables — `world_layouts` and `world_nodes` — gained a read endpoint on 2026-12-01,
 step 7's `GET /v1/projects/{id}/world`, and a writer on 2026-12-02,
 `POST /v1/projects/{id}/world/autolayout` at `member`; `world_districts` and
@@ -256,6 +286,16 @@ Phases 5–11. Nothing in them has started.
   `lib/agents/test-panel.ts`. **This is a standing decision, not a defect to fix in
   passing:** adding jsdom and a Testing Library is a dependency choice with its own cost,
   and it has been declined each time it came up.
+- **The G8 import boundary is enforced for two directories, not for `world/`.** The
+  three `no-restricted-imports` blocks in `apps/web/eslint.config.mjs` cover everything
+  outside `world/` (no Phaser), `world/projector/**` and `world/interpreter/**`. Three
+  gaps are known and deliberate rather than fixed: nothing stops `world/types.ts`
+  importing `@/lib/api/**` again, which is why its `AgentStatus` is a local union with a
+  both-directions typecheck in `world/types.test.ts` instead of an import; the
+  projector's glob is `**/*.ts`, so a `.tsx` file there is bound by nothing, since the
+  quarantine block ignores `world/**` wholesale; and "`dispatch/` is the only layer that
+  fetches" is unenforced for `world/phaser/`, `world/bridge/` and `world/types.ts`.
+  Each was measured with a planted import rather than assumed.
 - The agent test panel spends real money on a real provider, and its duplicate-submit
   protection is a convenience rather than a guarantee: `POST .../agents/{id}/test` has no
   idempotency key and no rate limit, so two requests are two executions and two charges.
@@ -286,7 +326,7 @@ agent branch, the unasserted bearer token, the `{}` passed as `nextConfig`, and 
 | **5** | T7a: the turn loop, `max_turns`, the wall clock, metric emission | done — 2026-11-29 | both budgets terminate a step independently, each with its own error code, and every turn's tokens and duration reach `metric_samples` through `append_metrics` — not through `metric.recorded`, which folds into nothing, so that criterion was amended. **The loop cannot turn twice until a tool is offered** (T7b/T10): the budgets are enforced and tested, not exercised |
 | **6** | T8: `on_failure = 'fail'` | done — 2026-11-30 | the policy is read off the graph, refused by `validate` unless it is `fail` (at publish and at decision time), and projected onto `workflow_steps`; `_settle` is unchanged, because one legal value makes its unconditional rule the policy. `continue` and `route` are Phase 5's |
 | **7** | The `world/nodes` read API | done — 2026-12-01 | placements and the layout are readable at `viewer`, and `test_world_separation.py` still passes. `GET /v1/projects/{project_id}/world` at viewer+, and the realtime snapshot's `world` key now carries that step's own view model rather than a literal. **It ticked no ledger box** — step 7 is a step here, not one of Phase 3's 38 — and **it still answers `null` and `[]` in any deployment**: step 8 gave those two tables a writer on 2026-12-02, but the writer is a route a client calls and no client calls it yet |
-| **8** | Island skeleton I1 | ~1 week | the four island boxes pass: real agents from `world_nodes`, status equal to the REST view and arriving as a delta, `offline` shuttered, and `world/phaser/` deletable with both suites green. **Needed 3 and 7; both done, and the rows it needed got a writer on 2026-12-02.** `POST /v1/projects/{project_id}/world/autolayout` at `member` is the route `03-API-AND-FRONTEND.md` §5's Island API table specifies, and it is the first production write path to a `world_*` table: it takes the project's `world_layouts` row `FOR UPDATE` as a per-project lock, gives every agent without a node a free tile row-major in agent-id order, leaves a person's own placement alone, and returns the same body the read does. **The scope decision this row used to open on is settled** — the writer is that dedicated endpoint, and nothing places a node when an agent registers. **It ticked none of the four boxes, which are all frontend**: still open are `world/types.ts`, `projector/`, `interpreter/`, `dispatch/`, `phaser/` and `bridge/`, the realtime client the statuses arrive over, the island's two pages, the G8 deletion gate — and a caller for the route, which the island must issue where it initialises a project's view, and must not issue for a `viewer`, who may read an island and not lay one out |
+| **8** | Island skeleton I1 | ~1 week | the four island boxes pass: real agents from `world_nodes`, status equal to the REST view and arriving as a delta, `offline` shuttered, and `world/phaser/` deletable with both suites green. **Needed 3 and 7; both done, and the rows it needed got a writer on 2026-12-02.** `POST /v1/projects/{project_id}/world/autolayout` at `member` is the route `03-API-AND-FRONTEND.md` §5's Island API table specifies, and it is the first production write path to a `world_*` table: it takes the project's `world_layouts` row `FOR UPDATE` as a per-project lock, gives every agent without a node a free tile row-major in agent-id order, leaves a person's own placement alone, and returns the same body the read does. **The scope decision this row used to open on is settled** — the writer is that dedicated endpoint, and nothing places a node when an agent registers. **It ticked none of the four boxes, which are all frontend.** Two of the pieces they need have since landed - the realtime client on 2026-12-03 and `world/types.ts` plus `projector/` on 2026-12-04 - and **still open are** `interpreter/`, `dispatch/`, `phaser/` and `bridge/`, a page that mounts `RealtimeProvider` (nothing does), the island's two pages, the G8 deletion gate — and a caller for the route, which the island must issue where it initialises a project's view, and must not issue for a `viewer`, who may read an island and not lay one out |
 | **9** | The live provider smoke run | minutes once a key exists, plus a decision | `scripts/live_provider_smoke.py` passes against the real API. Needs an `ANTHROPIC_API_KEY`, not code — but the criterion also says *"writes a run trace"*, and a managed dispatch has no `SubjectKind.RUN` subject to emit `run.*` against, so that half needs a protocol decision rather than a key. **Two providers now, and the script covers one**: it builds `anthropic.SLUG`, so a live call through the OpenAI-compatible adapter needs a key *and* a few lines. A self-hosted target needs more than a key — `EgressPolicy()` blocks loopback and RFC 1918 and has no setting wired to allow them |
 | **10** | Reconcile the ledger and declare Phase 3 closed | ~½ session | all 38 boxes are ticked or recorded as wrong, with a named test each |
 
@@ -346,7 +386,10 @@ closed none, and that is the point of it being a step and not a box**: it landed
 `world/nodes` read API on 2026-12-01 so that step 8 can tick four. **Step 8's backend
 slice closed none either**: the auto-layout endpoint on 2026-12-02 is the writer those
 four boxes were waiting on, and every one of them is a claim about what the island
-renders, so the count stays at 33 of 38 until Track B exists. Step 9 needs a person with
+renders, so the count stayed at 33 of 38 for want of a Track B. **Track B's first two
+slices then landed and the count still stands at 33 of 38**: the realtime client on
+2026-12-03 and the projector on 2026-12-04 are logic, unit-tested and mounted nowhere,
+and a box about what renders cannot be ticked by a module no page constructs. Step 9 needs a person with
 an API key and a decision about the run trace a managed agent cannot yet write.
 
 **No criterion carries into Phase 4 (P8).** Four of Phase 4's own acceptance criteria

@@ -14,8 +14,12 @@
 >   `apps/web/lib/api/`, so "they share only the generated client" is not yet true
 >   of anything.
 > - **`apps/web` is `app/`, `lib/`, `tests/`, `world/` and `middleware.ts`.** There
->   is no `components/`, `features/` or `island/`, and `world/` holds a README and no
->   code. Vitest runs in `node` with no jsdom, so no `.tsx` file is under test.
+>   is no `components/`, `features/` or `island/`. `world/` held only a README until
+>   2026-12-04 and now holds `types.ts` and `projector/` - the two pure projections and
+>   their tests - with no `interpreter/`, `dispatch/`, `phaser/` or `bridge/`, and
+>   nothing outside `world/` importing it. `lib/realtime/` is the real WebSocket client
+>   as of 2026-12-03, hand-written like `lib/api/`. Vitest runs in `node` with no jsdom,
+>   so no `.tsx` file is under test.
 > - **`apps/api/src/agentworld` is** `adapters/`, `api/`, `domain/`, `infra/`,
 >   `repositories/`, `services/`, `workers/`, `main.py`, `settings.py`. The module
 >   boundaries are enforced by eight import-linter contracts in

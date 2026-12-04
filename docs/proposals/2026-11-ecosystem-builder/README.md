@@ -2,15 +2,24 @@
 
 > **Revision 4, 2026-11-01 — approved, and being implemented.**
 >
-> **Status, 2026-11-26.** Phase 2 is complete. Phase 3's Track A is nearly complete — T0–T6d
-> have landed, and so has the realtime spine: the event bus, `ws-ticket` and the WebSocket
-> gateway, with R1-R14 passing (see
-> [21-M5-REALTIME-SPINE.md](21-M5-REALTIME-SPINE.md)). The OpenAI-compatible provider,
-> T7a's turn loop and T8's `on_failure` are still open. Phase 3's Track B, the island skeleton and the minimal pages, **has not
-> started**: `apps/web/world/` holds a README and no code. Parts of Phase 4's Track A landed
-> early, which that phase's section now records. What is built, what is not and what comes
-> next are in [`docs/STATUS.md`](../../STATUS.md), written from the
-> code rather than from this plan — read that for status and these documents for reasoning.
+> **Status, 2026-12-04.** Phase 2 is complete. **Phase 3's Track A is done but for one
+> item**: T0–T6d, the realtime spine (event bus, `ws-ticket`, gateway, R1-R14 — see
+> [21-M5-REALTIME-SPINE.md](21-M5-REALTIME-SPINE.md)), T13's second provider, T7a's turn
+> loop and T8's `on_failure` have all landed; what is left is the **live provider call**,
+> which needs an API key and a decision rather than code.
+>
+> **Phase 3's Track B has started and renders nothing.** The island's backend arrived
+> first — `GET /v1/projects/{id}/world` on 2026-12-01 and the auto-layout writer on
+> 2026-12-02 — then the browser's realtime client on 2026-12-03 and the projector
+> (`world/types.ts`, `world/projector/`) on 2026-12-04. None of it is mounted: no page
+> constructs the realtime provider, and `interpreter/`, `dispatch/`, `phaser/` and
+> `bridge/` do not exist. All four island acceptance boxes are claims about what renders,
+> so Phase 3 stands at **33 of 38** and the minimal pages are the half of Track B that is
+> closed. Parts of Phase 4's Track A landed early, which that phase's section records.
+>
+> What is built, what is not and what comes next are in
+> [`docs/STATUS.md`](../../STATUS.md), written from the code rather than from this plan —
+> read that for status and these documents for reasoning.
 >
 > `docs/01`–`05` describe the **previous** product direction. Phases 0–1 were built against
 > them and much of that still stands — tenancy, roles, problem details, the ingest plane —

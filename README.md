@@ -12,16 +12,26 @@ backend event; nothing is simulated.
 
 ## Status
 
-**Phase 1 complete** — multi-tenant, authenticated, and isolated at two independent
-layers, with a web app you can sign into. Phase 2 (the agent protocol and event ingest)
-is next: the core of the product, and the first phase where an agent appears.
+> **The product direction changed on 2026-11-01** from monitoring to orchestration:
+> workflows, versions, executions, a dispatch outbox, model profiles and provider
+> credentials. The description above is the original pitch and the island still holds;
+> `tasks` is history — the tables exist and no endpoint serves them. The plan being built
+> is [`docs/proposals/2026-11-ecosystem-builder/`](docs/proposals/2026-11-ecosystem-builder/README.md),
+> and the phase numbers below are its.
+
+**Phase 3 in progress, measured 2026-12-04.** The backend can create, configure, run,
+cancel, test and review agents and workflows, and the browser can do all of that too.
+What neither can do yet is show anything moving: the realtime client exists and no page
+mounts it, and the island has its projector and no scene.
 
 | Phase | State |
 |-------|-------|
 | 0 — Foundations | done |
 | 1 — Tenancy and auth | done |
-| 2 — Protocol and ingest | next |
-| 3–8 | see [the roadmap](docs/05-ROADMAP.md) |
+| 2 — Core model and protocol | done |
+| 3 — Execution core + island skeleton | in progress — 33 of 38 criteria; of the five open, four are the island and one is a live provider call that needs an API key |
+| 4 — Vertical slice | partly built early — multi-step, delegation, agent test and cancel all exist |
+| 3a, 5–11 | not started — see [`docs/STATUS.md`](docs/STATUS.md) |
 
 What works today, end to end over HTTP: a user authenticates with a Supabase JWT, is
 mirrored locally by their first `GET /v1/me`, creates a workspace and projects, invites
@@ -35,7 +45,11 @@ workspace, switch between workspaces, add projects, and mint a key whose plainte
 shown once and then gone. It renders a setup page rather than crashing when no Supabase
 project is configured, which is what a fresh checkout looks like.
 
-No agents, no events and no island yet — those are Phases 2 and 6.
+Agents, events, workflows and executions all work; **there is no island on screen yet**,
+and that is what four of Phase 3's five remaining criteria are about.
+
+For what is built, what is not, and what is next — measured against the worktree rather
+than planned — read [`docs/STATUS.md`](docs/STATUS.md).
 
 ## Quick start
 

@@ -205,6 +205,12 @@ behaviour changes.
 > left in Track A is **the live call alone**. Track B: **nothing built** -
 > `apps/web/world/` holds a README.
 >
+> **Track B on 2026-12-04: started, rendering nothing.** `apps/web/lib/realtime/` landed
+> on 2026-12-03 and `world/types.ts` with `world/projector/` on 2026-12-04. Both are
+> pure logic with unit tests and **no caller**: no page constructs the realtime
+> provider, and `interpreter/`, `dispatch/`, `phaser/` and `bridge/` do not exist. The
+> four island boxes are claims about what renders, so the count is unchanged at 33 of 38.
+>
 > The ledger below was reconciled against the suites on 2026-11-17 and again on
 > 2026-11-20, when the realtime criteria were written for the first time: the gateway had
 > been a build bullet with no acceptance criteria at all, which is how the largest open
@@ -403,6 +409,14 @@ The first phase where something runs, and the first where something is visible.
 > them, which is step 8's backend slice and the first production write path to a `world_*`
 > table. **Track B itself is untouched**, so every item below is still open except the
 > minimal pages, which closed on 2026-11-20 and say so at that bullet.
+>
+> **Amended 2026-12-04: Track B is no longer untouched.** Two of the first bullet's six
+> directories exist - `world/types.ts` and `projector/` with both projections, 26 tests
+> - and the realtime client the statuses arrive over landed the day before as
+> `lib/realtime/`. `interpreter/`, `dispatch/`, `phaser/` and `bridge/` do not, Phaser is
+> still in no `package.json`, and **nothing is mounted**, so every acceptance box below
+> is still open on its own terms. `projectLive` takes two arguments rather than §5's
+> four, deliberately and recorded in `07-DECISION-RECORD.md`.
 - `world/types.ts`, `projector/projectBuild` + `projectLive`, `interpreter/`, `dispatch/`,
   `phaser/`, `bridge/` — the final architecture, minimal content.
 - Static isometric grid, one sprite per `building_kind`, agents placed from `world_nodes`.
@@ -487,17 +501,47 @@ The first phase where something runs, and the first where something is visible.
       that has no node. Nothing places a node when an agent registers, and nothing
       brought the I2 write routes forward. **What is missing is this box's own half** -
       Track B - plus the call: the route has no caller until the island issues one.
+      **Narrowed 2026-12-04.** Track B has started: `lib/realtime/` on 2026-12-03 and
+      `world/types.ts` plus `projector/` on 2026-12-04 take real `Agent` and
+      `WorldPlacement` values and return tile positions, sprite names and status
+      expressions. What the box still waits on is everything that would make "displays"
+      true: a scene, a mount, a page, and the auto-layout call. **The real agent form is
+      a second half** - it is reached through an `OpenInspector` intent that
+      `world/interpreter/` does not exist to produce. **And the source search needs a
+      qualifier**: the projector's tests are co-located under `apps/web/world/`, so a
+      search for a mock data path must exclude `*.test.ts` or it will hit their fixtures.
 - [ ] Each rendered status **equals** the status the REST view reports for that agent, and
       a change arrives as a delta with no reload.
       **Open. Added 2026-11-20.** The box above says "with their real statuses", which a
       hard-coded sprite satisfies. Equality against the REST view, and arrival as a delta,
       is what makes it mean *from the backend*.
+      **Still open on 2026-12-04.** The delta path is built end to
+      end - the `agents` channel, `lib/realtime/`'s store folding `agent.updated` onto
+      the agent, and a projector that reads `status` straight off it - and **no page
+      mounts the provider**, so no delta reaches a renderer. Equality is structural
+      rather than coincidental: `AgentInput` is a narrowed subset of the wire `Agent` in
+      the wire's own spelling, checked by `world/types.test.ts`, so the island cannot
+      read a different field than the REST view reports.
 - [ ] An agent going `offline` stays visible and renders shuttered.
       **Open.** Needs Track B, and needs the realtime deltas it would render from.
+      **Half of it exists on 2026-12-04.** `world/projector/rules.ts` makes `offline` the
+      one shuttered status and the projector drops no entity - not an orphan, not an
+      archived agent, not a `hidden` node - with tests asserting each. What is missing is
+      a scene to shutter anything in. Note what the box does *not* cover, and what the
+      projector therefore does not draw: a lapsed heartbeat is `liveness: stale`, not
+      `offline`, since only `agent.deregistered` and an explicit `agent.status_changed`
+      fold to `offline`.
 - [ ] Deleting `world/phaser/` leaves the backend suite and the non-world web suite green.
       **Not yet meaningful.** There is no `world/phaser/` to delete and Phaser is in no
       `package.json`. The criterion becomes testable the day Track B starts, which is also
       when it is worth running.
+      **Corrected 2026-12-04: Track B has started and this is still not testable**,
+      because what started was the pure half. There is still no `world/phaser/` and
+      Phaser is still in no `package.json`, so the sentence above was wrong about *when*:
+      the criterion becomes testable the day a scene exists, not the day Track B does.
+      What is in place is the boundary it will be measured against - a third
+      `no-restricted-imports` block for `world/interpreter/**` joined the two from
+      Phase 0 - and the direction already holds: nothing outside `world/` imports it.
       **Confirmed on 2026-11-20 (P3): these four boxes stay in Phase 3.** Moving I1 to
       Phase 4 would close this phase sooner and concentrate both island milestones into
       one - the opposite of why I1 was pulled early - and this box is the G8 gate.

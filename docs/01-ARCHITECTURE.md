@@ -20,8 +20,23 @@
 >   generated client, no drift check and no SDK. The protocol has a version
 >   number and, deliberately, zero external consumers.
 >
-> Realtime (§5's WebSocket gateway) is **not built**: `api/ws/` is an empty
-> placeholder package. The goals and the risk register below still hold and are
+> Realtime (§5's WebSocket gateway) **is built**, since 2026-11-26: the event bus, the
+> `ws-ticket` mint and the gateway at `/v1/ws/projects/{project_id}`, with R1-R14
+> passing. The frames it serves are not the ones §6 of [`03-API.md`](03-API.md)
+> describes - that list is history - and the contract is
+> `apps/api/src/agentworld/api/ws/frames.py` with
+> [`21-M5-REALTIME-SPINE.md`](proposals/2026-11-ecosystem-builder/21-M5-REALTIME-SPINE.md)
+> beside it. The browser half landed on 2026-12-03 as `apps/web/lib/realtime/` and is
+> mounted by no page yet.
+>
+> §6's own mapping tables are **partly history** in the same way: the island is still a
+> projection and that contract holds, but there are now two projections rather than one,
+> `world_placements` has become four tables, and the `task.*` rows below predate the
+> pivot. §5 of `proposals/2026-11-ecosystem-builder/03-API-AND-FRONTEND.md` is the live
+> version. What §6 still earns on its own is the boundary: the lint rules in
+> `apps/web/eslint.config.mjs` and `test_world_separation.py`.
+>
+> The goals and the risk register below still hold and are
 > what the import-linter contracts enforce in CI.
 
 ## 1. What this is

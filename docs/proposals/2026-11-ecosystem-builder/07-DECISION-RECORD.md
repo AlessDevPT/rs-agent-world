@@ -387,7 +387,7 @@ document exists to make.
 > where M2 is Phase 6, M3 Phase 7, M4 Phase 9 and M5 Phase 10. The collision is
 > accidental; the stage labels stay because commits and filenames carry them.
 
-Fourteen decisions. P1-P8 were taken after a read-only audit found that Phase 3's scope sentence
+Fifteen decisions. P1-P8 were taken after a read-only audit found that Phase 3's scope sentence
 (`04-ROADMAP-AND-MVP.md` §2, "this phase is T0–T8 and T13"), its build list, its
 acceptance ledger and the T-criteria in `08-PHASE-3-READINESS.md` did not agree with each
 other or with the code. **Approved by the product owner on 2026-11-20.** No criterion was
@@ -420,6 +420,14 @@ binds future writers, so it needed one. What was put was the distinction: the pr
 key, `world_nodes_tile_key` and the existing 409 mapping of SQLSTATE `23505` already
 refuse a duplicate tile at write time, and the lock adds the one thing they cannot - that
 choosing a tile, a read followed by a write, is a critical section per project.
+**P15 followed from building step 8's frontend slices** - the realtime client on
+2026-12-03 and the projector on 2026-12-04 - and is the only one of the fifteen that
+records a **deliberate divergence from a written signature**: `projectLive` takes two
+arguments where `03-API-AND-FRONTEND.md` §5 writes four. **Each of its decisions was put
+to the product owner as the slice was reviewed and approved on the day**, the
+two-argument signature twice - once when it was reported as an open question and again
+when it was confirmed as the interface rather than an omission. It ticks no acceptance
+box, because nothing it added renders.
 
 | # | Decision | Why | Where it landed |
 |---|----------|-----|-----------------|
@@ -437,6 +445,7 @@ choosing a tile, a read followed by a write, is a critical section per project.
 | **P12** | **A definition event's `dedup_key` carries the allocated `seq`**: `def:{entity}:{entity_id}:{operation}:{seq}`. An operation that changes nothing appends no event, and a definition event's resolved reference columns are left NULL | `dedup_key` is `NOT NULL` and uniquely indexed per project per monthly partition, so M3 could not write a row without a convention, and P11 had named none. The obvious one - the orchestrator's `exec:{id}:started` shape, without the `seq` - is wrong twice over for an event that recurs: it collides on the second edit of the same entity in a month, turning every later edit into a 409 whose advice ("try again") can never come true; and because the index is on `dedup_key` alone rather than `(type, dedup_key)`, and `append()` never consults `seen()`, a predictable key is **pre-claimable by any agent ingest key** - a heartbeat carrying `def:agent:<uuid>:updated` would block the control plane from ever editing that agent again. `seq` is allocated under the cursor lock before the append, so it is unique per project by construction and unguessable in advance | `04-…` R8; `08-…` §5.1 rule 4 |
 | **P13** | **`ExecutionService._publish` is an approved producer of the existing `definition.workflow.updated`**, and the test-harness writer in `services/agent_test.py` is excluded. Publishing a workflow is **one** logical operation emitting **one** event, whatever it writes internally. No new event type: the eleven stand | `WorkflowRepository.publish` moves `workflows.current_version_id` - its own docstring says publishing *is* moving that pointer - and that column is in the API view, populated on the workflow response and deciding each version's `is_current`. So publishing changes the definition a client holds, while `_publish` appended nothing and wrote only an audit row: a client's workflow detail would go stale and `resume` would never replay the change, because nothing recorded it. That is the hole R8 exists to close, and closing it needs no protocol surface - `definition.workflow.updated` already exists and `workflow.updated` is already the frame a client needs in order to refetch. The harness writer is excluded because `WorkflowRepository.list_all` filters `test_for_agent_id IS NULL`, so a harness is not a member of the listing that snapshot and delta keep in sync | `04-…` R8; `08-…` §5.1 rule 4 |
 | **P14** | **The dedicated `POST /v1/projects/{id}/world/autolayout` is the island's only writer, and the project's `world_layouts` row is the lock every writer that chooses or changes a tile must take.** No placement is written when an agent is created or registers. P14.1 is the product owner's instruction of 2026-12-01; **P14.2, the lock, was proposed by the implementer and approved on 2026-12-02** | Two questions the specifications left open. **Who writes**: `03-API-AND-FRONTEND.md` §5's Island API table lists the route, and its prose said only that "autolayout runs on creation" - a placement written inside `POST …/agents` would make the one `INSERT` into `agents` able to fail because a tile was taken, and would put a presentation write inside a domain operation, so the trigger is a client call and not a lifecycle hook. **How it stays safe**: `world_nodes_tile_key` can refuse a duplicate tile but cannot stop two callers *choosing* the same free one, because choosing is a read followed by a write, so writers serialise on one row per project - `EventRepository._ensure_cursor`'s idiom, insert `ON CONFLICT DO NOTHING` then `SELECT … FOR UPDATE` | `03-…` §5; `services/world.py`, `repositories/world.py` |
+| **P15** | **`projectLive(definition, layout)` takes two arguments, not §5's four**, and `world/types.ts` declares `AgentStatus` rather than importing it. With them: status words come from `statusLabel`, an archived agent emits no animation intent, there is no per-entity `movable` flag, a third lint block covers `world/interpreter/**`, the resume cursor is `cursor - 1`, and a snapshot replaces the connections map while merging everything else | At I1 an agent's `status` is folded onto the agent and arrives on an `agent.updated` delta, so the definition view carries everything Live Mode draws and the two extra inputs would be parameters nothing reads - `execution` earns its place at I2, `recent` with the event-keyed animations. The local `AgentStatus` is the import boundary applied to `world/` as written (`world/dispatch/**` alone may import `@/lib/api/**`), with a both-directions typecheck in `world/types.test.ts` standing in for the drift guard the import gave for free. No lint rule enforces that, which `docs/STATUS.md` §4 records as a gap rather than fixing by weakening G8 | `03-…` §5 (amended at the signature); P15 in full below; `apps/web/world/`, `apps/web/lib/realtime/`, `apps/web/eslint.config.mjs` |
 
 **What these decisions did not change.** The scope sentence, the phase boundaries other
 than P2's and P5's single-criterion moves, and every acceptance criterion's substance
@@ -1018,3 +1027,70 @@ architecture decision - a later change to any of them needs no entry here.
 - **It ticks no island acceptance box.** All four are claims about what the island
   renders, Phase 3 stays at 33 of 38, and T14's `world/phaser/` deletion gate is
   untouched. What this removed is a precondition, not a criterion.
+
+---
+
+### P15 in full — the island's frontend, and the one signature that differs
+
+**Landed 2026-12-03 and 2026-12-04**, as `apps/web/lib/realtime/` and
+`apps/web/world/`. Both are pure logic with unit tests and neither is mounted, so this
+entry records decisions rather than a milestone: **no island acceptance box moved, and
+Phase 3 stays at 33 of 38.**
+
+- **`projectLive(definition, layout)` takes two arguments, not the four §5 writes.**
+  §5 sketches `projectLive(definition, execution, recent, layout)`. At I1 neither extra
+  input has anything to contribute: an agent's `status` is folded onto the agent itself
+  and arrives on an `agent.updated` delta, so the status tint and badge - all I1 asks of
+  Live Mode - come from the definition view. `execution` is added when I2 lights the
+  running workflow's factory and puts `3/5` on its banner; `recent` when the event-keyed
+  animations arrive with I2 and Phase 9. **This is the one place the code deliberately
+  differs from §5's written signature**, and §5 has not been rewritten: a parameter
+  nothing reads is a promise rather than an interface, and widening a signature later is
+  cheaper than unpicking a wrong projection now. The same section's "status arrives as
+  `projectLive`'s second argument" is superseded by this entry; status arrives in the
+  definition view.
+- **`world/types.ts` declares `AgentStatus` instead of importing it.** The boundary is
+  that `world/dispatch/**` alone may import `@/lib/api/**`, and `types.ts` is not that
+  directory. The drift guard an import gave for free is a typecheck instead:
+  `world/types.test.ts` sits outside the projector, imports the API union, and asserts
+  the two are assignable in **both** directions, each with its own annotation so the
+  failure names the direction. Measured by perturbing the union in each direction rather
+  than assumed. **No lint rule enforces this**, which is recorded as a gap in
+  `docs/STATUS.md` §4 rather than fixed by weakening G8.
+- **Status words come from `statusLabel` in `lib/agents/presentation.ts`.** §5 asks for
+  "one source, three presentations", and an island that worded a status differently from
+  the agents page would be the second source. An earlier draft of the look-up table
+  described `offline` as "heartbeat lapsed", which is false - only `agent.deregistered`
+  and an explicit `agent.status_changed` fold to `offline`, and an overdue heartbeat is
+  `liveness: stale`, which this layer does not draw.
+- **A third `no-restricted-imports` block covers `world/interpreter/**`.** C9 called for
+  it in those words and §5 specifies "the same restrictions as the projector"; it was
+  added while the directory is still empty, which is the same reason the first two date
+  from Phase 0. Its glob covers `.tsx` as well as `.ts`, unlike the projector's, because
+  the quarantine block ignores `world/**` wholesale.
+- **An archived agent emits no animation intent.** Its status is frozen at whatever it
+  held when it was archived, so a building archived mid-run would otherwise work away for
+  ever on the strength of a fact that stopped being true. Its badge still reports that
+  status, because that is what the record says; only the animation, which is a claim about
+  *now*, is withheld.
+- **There is no per-entity `movable` flag.** Whether a drag is allowed depends on the
+  viewer's role as well as the mode - the move route is `member+` and reading an island
+  is `viewer+` - and this layer is given neither a role nor, yet, a route to call. `mode`
+  carries the whole of the difference a scene needs. **No layer under `world/` decides
+  what a user may do**; the API authorizes, exactly as it would for any other caller.
+- **The resume cursor is `cursor - 1`.** `EventReadRepository.after()` is strictly
+  `seq > cursor`, so resuming at the last seen cursor would skip the remaining frames of
+  a row that produced several. Frames are never deduplicated by cursor; raw events are
+  deduplicated by id.
+- **A snapshot replaces the connections map and merges everything else.** Connections are
+  the only hard-deleted entity and `list_all` has no limit, so the snapshot's collection
+  is authoritative; executions are capped at 50 and steps are absent, so for those a
+  snapshot must not be read as a deletion.
+
+### What P15 does not claim
+
+Nothing here says the island works. It renders nothing: no page constructs
+`RealtimeProvider`, there is no scene, and `interpreter/`, `dispatch/`, `phaser/` and
+`bridge/` do not exist. The four island criteria are claims about what a user sees, and
+each one still says why it is open at
+[`04-ROADMAP-AND-MVP.md`](04-ROADMAP-AND-MVP.md).
