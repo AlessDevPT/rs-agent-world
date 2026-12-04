@@ -1,10 +1,18 @@
 # `world/` — the island
 
-> **State on 2026-12-04.** The two pure layers exist and nothing draws them. There is no
+> **State on 2026-12-04.** The pure layers exist and nothing draws them. There is no
 > scene, no React mount and no page: `world/` is imported by nothing outside itself.
 > Neither three.js nor Phaser is in any `package.json`. The four island acceptance boxes
 > are all claims about what renders, so none of them is ticked — see
 > [`docs/STATUS.md`](../../../docs/STATUS.md) for where the milestone stands.
+>
+> **Gesture layer, same day.** `interpreter/` and `dispatch/` are in. A gesture becomes
+> intents, and dispatch turns an intent into an effect through an action the page
+> injects. Dispatch does not fetch and does not import the API client. No box moves:
+> nothing in this directory is on screen.
+>
+> **Noted 2026-12-04, after the island page.** `/w/{ws}/p/{p}/island` exists. It does
+> not import `world/`. It calls `autolayoutAction` directly.
 >
 > **Renderer, same day (P16).** The quarantined visual directory is `world/scene/`, not
 > `world/phaser/`. The renderer is three.js via `@react-three/fiber` and
@@ -24,12 +32,11 @@ true. Where §5 still says `phaser/`, P16's annotation is the later word.
 
 ```
 world/
-  types.ts        the island's vocabulary: inputs, WorldState, WorldEntity, intents
+  types.ts        vocabulary: inputs, WorldState, gestures, intents
   types.test.ts   wire compatibility, and the AgentStatus drift check
-  projector/
-    rules.ts      the status and building look-up tables
-    project.ts    projectBuild, projectLive
-    project.test.ts
+  projector/      projectBuild, projectLive, the look-up tables
+  interpreter/    interpret(gesture, context) -> Intent[]; canPlace
+  dispatch/       dispatch(intent, deps, ui) -> Effect; reduceUi
 ```
 
 `types.ts` is deliberately two-faced. Its `…Input` interfaces are **narrowed subsets of
@@ -48,29 +55,32 @@ animations of I2 and Phase 9.
 
 ## What is not here
 
-`interpreter/` (the gesture path, `interpret(gesture, context) -> Intent[]`), `dispatch/`
-(the one layer permitted to call the API), `scene/` (three.js scene, camera, lights,
-procedural buildings) and `bridge/` (the React mount, one subscription, no React
-re-render per frame). `phaser/` is not a directory this tree will grow. P16 renamed it
-before it existed.
+`scene/` (three.js scene, camera, lights, procedural buildings) and `bridge/` (the React
+mount, one subscription, no React re-render per frame). `phaser/` is not a directory
+this tree will grow. P16 renamed it before it existed. No page calls `interpret` or
+`dispatch` yet. The move route does not exist, so `MovePlacement` is answered
+`not_available`.
 
 ## The boundary, and what it does not cover
 
-`eslint.config.mjs` holds three `no-restricted-imports` blocks, each added before the
-directory it governs held any code, because a rule added afterwards only documents the
-violations that already crept in:
+`eslint.config.mjs` holds five `no-restricted-imports` blocks. The first three were
+added before the directory they govern held any code, because a rule added afterwards
+only documents the violations that already crept in. The dispatch and bridge blocks
+landed with the gesture layer, the bridge one while `world/bridge/` was still empty.
 
 | Scope | Forbids |
 |---|---|
 | everything except `world/**` | `phaser`, `three`, `@react-three/*`, and anything under `world/scene/` or `world/phaser/` |
 | `world/projector/**/*.ts` | `phaser`, `three`, `@react-three/*`, `world/scene/*`, `react`, `react-dom`, `next/*`, `@/lib/api/*` |
 | `world/interpreter/**/*.{ts,tsx}` | the same set |
+| `world/dispatch/**/*.{ts,tsx}` | `@/lib/api/*`, `next/*`, `app/` |
+| `world/bridge/**/*.{ts,tsx}` | `next/*` |
 
 The groups are gitignore-style, so the scene group catches `@/world/scene/scene` and
 `../scene/scene` as well as the packages themselves, and the base rule does not exempt a
 type-only import — tests included, which is why the API-facing half of the type check
-lives in `world/types.test.ts` and not under `projector/`. Phaser stays in every block.
-Renaming the quarantine did not drop the old ban.
+lives in `world/types.test.ts` and not under `projector/` or `dispatch/`. Phaser stays in
+the quarantine, the projector and the interpreter. The two new blocks do not reopen it.
 
 **Three things it does not catch**, each measured with a planted import rather than
 assumed:
@@ -79,9 +89,9 @@ assumed:
   union kept honest by a both-directions typecheck in `types.test.ts` instead.
 - the projector's glob is `**/*.ts`, so a `.tsx` file there is bound by nothing at all;
   the quarantine block ignores `world/**` wholesale. The interpreter's glob covers both.
-- "`dispatch/` is the only layer that fetches" is unenforced for `scene/`, `bridge/` and
-  `types.ts`. Inside `world/` but outside the two pure globs, `three` is not restricted:
-  that is where the scene is allowed to import it.
+- a bare `fetch` is not a restricted import, in dispatch or anywhere else, and `scene/`
+  is still where `three` is allowed. "Dispatch is the only layer that invokes a world
+  mutation" is the function, not a glob over the rest of `world/`.
 
 ## The two properties worth holding on to
 

@@ -381,6 +381,16 @@ is P15 in [`07-DECISION-RECORD.md`](07-DECISION-RECORD.md), which also supersede
 section's later "status arrives at render time, as `projectLive`'s second argument":
 status arrives in the definition view. `interpret`'s signature is unbuilt and unchanged.
 
+> **`interpret` built 2026-12-04.** The signature in the block above stands, and
+> it is no longer unbuilt. `Gesture` is a `pick` (a node, or empty ground), a
+> `drag` whose `tile` the scene has already resolved, or a `key` with its
+> modifiers. `WorldContext` is `mode`, `selection`, the projector's `entities`,
+> the `grid`, and `can`. The intents this slice emits are `Select`,
+> `ClearSelection`, `OpenInspector` and `MovePlacement`. A pick yields `Select`
+> and `OpenInspector` in Build and in Live; Live's panel is read-only
+> presentation. A drag or a key-move is emitted only in Build, only when
+> `can.arrange`, and only when the destination tile can hold the footprint.
+
 ```
 world/
   types.ts          WorldState, WorldEntity, AnimationIntent, Gesture, Intent
@@ -396,6 +406,22 @@ building from the plaza onto a tile creates an agent there" is a unit test, not 
 click-through. A third eslint boundary covers `world/interpreter/**` with the same
 restrictions as the projector; `world/dispatch/**` is the one directory permitted to import
 `@/lib/api`.
+
+> **Dispatch amended 2026-12-04.** The tree line above says
+> `Intent -> control-plane call`, and the sentence above says `world/dispatch/**`
+> is the one directory permitted to import `@/lib/api`. Both are superseded by
+> the gesture layer that landed the same day. Dispatch is
+> `dispatch(intent, deps, ui) -> Effect`. An `Effect` is either
+> `{kind:'ui', ui}` — `UiState` is `{selection, inspector}`, the only state the
+> island owns — or `{kind:'call', result}`, the `WorldActionResult` of an
+> action the caller injected. Dispatch imports neither `@/lib/api` nor `app/`,
+> and it does not fetch. It is the only layer that invokes a world mutation,
+> and it does so only through those injected actions (`autolayout`, and
+> `movePlacement` once `PUT …/world/nodes/{kind}/{node_id}` exists). Until that
+> route exists, dispatch answers a `MovePlacement` it is allowed to perform
+> with `{ok:false, message:'not_available'}`. That deferral is I2. `can` on
+> `WorldContext` is UX suppression only; the API remains the authority, and
+> dispatch re-checks `mode` and `can` before it calls anything.
 
 **Deleting `world/phaser/` still leaves a working product**, which remains a test: the
 backend suite and the non-world web suite stay green with it removed from the build.

@@ -129,6 +129,11 @@ realtime ticket and the island (`lib/api/world.ts`); a problem-details-aware fet
 wrapper; middleware that forwards the real return path so a deep link survives
 sign-in; **759 tests across 39 files** with `tsc --noEmit` and `eslint .` clean.
 
+> **Corrected 2026-12-04, gesture layer, after the island page.** The count in the
+> sentence above is the page without `interpreter/` and `dispatch/`. Re-measured
+> with both: **827 tests across 42 files**, still with `tsc --noEmit` and
+> `eslint .` clean.
+
 **Two module groups are built and reachable from no page**, which is why the page count
 above has not moved:
 
@@ -142,11 +147,17 @@ above has not moved:
   `world/dispatch/`, `world/phaser/` and `world/bridge/` do not exist, and Phaser is in
   no `package.json`.
 
+  > **Corrected 2026-12-04, gesture layer.** `world/interpreter/` and
+  > `world/dispatch/` now exist. `world/` is **94 tests in 5 files**. Nothing outside
+  > it imports them. `world/scene/` and `world/bridge/` still do not exist, and neither
+  > three.js nor Phaser is in any `package.json`. No island box is ticked.
+
 **Corrected 2026-12-04.** The page count moved: the island page is the 13th, and it
 mounts `RealtimeProvider`. The projector is still imported by nothing outside
 `world/`. Auto-layout's first caller is that page, `autolayoutAction`, and a viewer
 is not the one who calls it. The bullets above that say no page mounts the provider
-describe the state before this page.
+describe the state before this page. The page does not import `interpreter/` or
+`dispatch/`.
 
 ### 2.3 Infrastructure
 
@@ -248,11 +259,17 @@ the island has to, at the point where it initialises a project's view, and has t
 without attempting the write for a `viewer`, who may read an island and may not lay one
 out.
 
+> **Noted 2026-12-04, gesture layer.** `interpreter/` and `dispatch/` now exist and
+> no page calls them. The two module groups are 125 realtime tests plus 94 world
+> tests. `scene/` and `bridge/` do not exist. `invokeAutolayout` returns `forbidden`
+> without calling when `can.arrange` is false. No box ticked.
+
 **Corrected 2026-12-04.** That caller exists. `/w/{ws}/p/{p}/island` mounts
 `RealtimeProvider` (the project layout does not) and calls auto-layout once when the
 viewer may arrange and the snapshot has no placements. The panel shows the stream's
 world, covered by the response until the next snapshot or a resync. It draws no
-buildings, so the four boxes stay open.
+buildings, so the four boxes stay open. The call is `autolayoutAction`, not
+`invokeAutolayout`.
 
 **What has changed here since 2026-11-17 is the "minimal pages" half, which is now
 closed.** The agent form, the edit page and the execution detail page all exist, so the
@@ -315,6 +332,14 @@ Phases 5–11. Nothing in them has started.
   quarantine block ignores `world/**` wholesale; and "`dispatch/` is the only layer that
   fetches" is unenforced for `world/phaser/`, `world/bridge/` and `world/types.ts`.
   Each was measured with a planted import rather than assumed.
+
+  > **Noted 2026-12-04, gesture layer.** Two further blocks cover `world/dispatch/**`
+  > (`@/lib/api/*`, `next/*`, `app/`) and `world/bridge/**` (`next/*`). A planted
+  > import of each failed lint and was deleted, including a type-only `@/lib/api`
+  > import and a relative `../../app/actions` import. A bare `fetch` is still not
+  > restricted. `world/types.ts` can still import `@/lib/api/**`. The projector glob
+  > is still `**/*.ts`. The missing visual directory in the sentence above is
+  > `world/scene/`.
 - The agent test panel spends real money on a real provider, and its duplicate-submit
   protection is a convenience rather than a guarantee: `POST .../agents/{id}/test` has no
   idempotency key and no rate limit, so two requests are two executions and two charges.
@@ -348,6 +373,12 @@ agent branch, the unasserted bearer token, the `{}` passed as `nextConfig`, and 
 | **8** | Island skeleton I1 | ~1 week | the four island boxes pass: real agents from `world_nodes`, status equal to the REST view and arriving as a delta, `offline` shuttered, and `world/phaser/` deletable with both suites green. **Needed 3 and 7; both done, and the rows it needed got a writer on 2026-12-02.** `POST /v1/projects/{project_id}/world/autolayout` at `member` is the route `03-API-AND-FRONTEND.md` §5's Island API table specifies, and it is the first production write path to a `world_*` table: it takes the project's `world_layouts` row `FOR UPDATE` as a per-project lock, gives every agent without a node a free tile row-major in agent-id order, leaves a person's own placement alone, and returns the same body the read does. **The scope decision this row used to open on is settled** — the writer is that dedicated endpoint, and nothing places a node when an agent registers. **It ticked none of the four boxes, which are all frontend.** Two of the pieces they need have since landed - the realtime client on 2026-12-03 and `world/types.ts` plus `projector/` on 2026-12-04 - and **still open are** `interpreter/`, `dispatch/`, `phaser/` and `bridge/`, a page that mounts `RealtimeProvider` (nothing does), the island's two pages, the G8 deletion gate — and a caller for the route, which the island must issue where it initialises a project's view, and must not issue for a `viewer`, who may read an island and not lay one out. **Corrected 2026-12-04:** one island page now mounts the provider and is that caller, once, for a member on an empty snapshot. Still open: the scene, the inspector, `interpreter/`, `dispatch/`, `bridge/`, and the four boxes |
 | **9** | The live provider smoke run | minutes once a key exists, plus a decision | `scripts/live_provider_smoke.py` passes against the real API. Needs an `ANTHROPIC_API_KEY`, not code — but the criterion also says *"writes a run trace"*, and a managed dispatch has no `SubjectKind.RUN` subject to emit `run.*` against, so that half needs a protocol decision rather than a key. **Two providers now, and the script covers one**: it builds `anthropic.SLUG`, so a live call through the OpenAI-compatible adapter needs a key *and* a few lines. A self-hosted target needs more than a key — `EgressPolicy()` blocks loopback and RFC 1918 and has no setting wired to allow them |
 | **10** | Reconcile the ledger and declare Phase 3 closed | ~½ session | all 38 boxes are ticked or recorded as wrong, with a named test each |
+
+> **Step 8, noted 2026-12-04, gesture layer, after the island page.** The cell
+> above lists `interpreter/` and `dispatch/` as open, and its own correction
+> records the page. The pure modules landed the same day and tick nothing. The
+> page mounts the provider and calls auto-layout. Still open: `scene/`, `bridge/`,
+> the inspector, and the four boxes. The count stays 33 of 38.
 
 **Why this order.** The spine comes before the island because the island's statuses are
 specified to come from live deltas, and building the island first builds that feed twice.

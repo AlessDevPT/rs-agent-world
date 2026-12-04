@@ -1146,3 +1146,10 @@ may exist under `apps/web/world/`. That remains acceptance box 1.
 `OpenInspector` resolves to, and the other open questions listed in `AGENTS.md`. Those
 stay the owner's.
 
+> **Noted 2026-12-04, gesture layer, under the paragraph above.** The shapes P16
+> left open are decided in `world/types.ts`, and §5's dispatch amendment of the
+> same day records what an intent becomes. P16 itself still adds no scene and no
+> dependency. `OpenInspector` is a ui effect, not a call. A world mutation is an
+> injected action. `MovePlacement` answers `not_available` until the move route
+> exists.
+

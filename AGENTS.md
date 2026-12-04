@@ -299,6 +299,14 @@ banned. Neither library is a dependency yet; this decision did not add them. `Ge
 `WorldContext` and `Intent` are named in §5 and not defined. Designing them is the
 interpreter slice, and their shape is the owner's call.
 
+> **Settled 2026-12-04, gesture layer.** `world/interpreter/` and `world/dispatch/`
+> exist. There is still no scene and no bridge, and neither three.js package is a
+> dependency. The tree line that says dispatch is `Intent -> control-plane call`
+> and the only layer that fetches is superseded: dispatch is `Intent -> Effect`,
+> it imports no API client, and it is the only layer that invokes a world
+> mutation, through an action the page injects. The shapes live in
+> `world/types.ts`. §5's amendment of the same day is the contract.
+
 `projectLive(definition, layout)` takes two arguments, not §5's four (P15). At I1 an
 agent's `status` is folded onto the agent. A lapsed heartbeat is `liveness: stale`, not
 `offline`. `building_kind` is the agent's unvalidated `agents.kind`; an unknown value
@@ -341,8 +349,9 @@ path may exist under `apps/web/world/`. That is acceptance box 1, not a preferen
 
 ## Open decisions
 
-Ask. Do not invent an answer. These are unresolved as of the island prompt
-(`docs/agents/03-ISLAND.md`, 2026-12-04). Raise the ones your task touches and stop.
+Ask. Do not invent an answer. These were unresolved as of the island prompt
+(`docs/agents/03-ISLAND.md`, 2026-12-04). The note under the list says which the
+gesture layer settled. Raise one that note still leaves open, and stop.
 
 1. The shape of `Gesture`, `WorldContext` and `Intent`.
 2. What `OpenInspector` resolves to. §5's gesture row says "opens the panel — no call",
@@ -365,6 +374,16 @@ Ask. Do not invent an answer. These are unresolved as of the island prompt
    argument, the way `mint` already is.
 9. Which page mounts `RealtimeProvider`. Nothing does. The island's own page and a shared
    layout are different owners.
+
+> **Settled 2026-12-04, gesture layer** (owner-approved). 1, 2, 3 and 8 are
+> decided, 4 is decided as `can` rather than the raw role, and 5 is decided for
+> I1. The shapes are in `world/types.ts`. `OpenInspector` is a ui effect, not a
+> call. A pick opens the inspector in both modes. A move is emitted only in
+> Build when `can.arrange` and the tile is placeable, and dispatch answers it
+> `not_available` until the move route exists. `can` is UX suppression only.
+> A world write is an injected action. 6 and 9 stay open. 7 stays open on where
+> the caller applies the result: dispatch returns the `WorldActionResult` and
+> does not fold it into the projection.
 
 The three realtime concerns in the Web section are also open.
 

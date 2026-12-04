@@ -219,6 +219,10 @@ behaviour changes.
 > that does not exist is `scene/`, not `phaser/`. The renderer is three.js. The count is
 > still 33 of 38: P16 adds no scene.
 >
+> **Noted 2026-12-04, gesture layer.** `world/interpreter/` and `world/dispatch/`
+> now exist. They render nothing and tick no box. `scene/` and `bridge/` still do
+> not exist, and the count stays 33 of 38.
+>
 > The ledger below was reconciled against the suites on 2026-11-17 and again on
 > 2026-11-20, when the realtime criteria were written for the first time: the gateway had
 > been a build bullet with no acceptance criteria at all, which is how the largest open
