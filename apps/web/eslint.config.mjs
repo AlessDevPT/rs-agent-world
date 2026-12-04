@@ -17,6 +17,11 @@ import tsparser from "@typescript-eslint/parser";
  * third scoped rule is added for the gesture layer" - and
  * `03-API-AND-FRONTEND.md` section 5 specifies it as covering
  * `world/interpreter/**` "with the same restrictions as the projector".
+ *
+ * Two more landed with the gesture layer on 2026-12-04, before `world/bridge/`
+ * held any code. `world/dispatch/**` may not import `@/lib/api/*`, `next/*` or
+ * `app/`: a world mutation is an action the page injects, and this layer does
+ * not fetch. `world/bridge/**` may not import `next/*`.
  */
 const SCENE_QUARANTINE = {
   patterns: [
@@ -76,18 +81,57 @@ const PROJECTOR_PURITY = {
 };
 
 /**
+ * Dispatch invokes a world mutation only by calling an action it was given.
+ * The API client, Next, and `app/` (where those actions are declared) are
+ * all on the other side of that argument.
+ */
+const DISPATCH_PURITY = {
+  patterns: [
+    {
+      group: ["@/lib/api", "@/lib/api/*", "**/lib/api", "**/lib/api/*"],
+      message:
+        "world/dispatch must not import the API client. It receives world actions as " +
+        "arguments and does not fetch.",
+    },
+    {
+      group: ["next", "next/*"],
+      message:
+        "world/dispatch is not a Next.js module. The page injects actions; this layer " +
+        "does not import next/.",
+    },
+    {
+      group: ["@/app", "@/app/*", "**/app/*"],
+      message:
+        "world/dispatch must not import app/. Server actions stay in the page and are " +
+        "passed in, the way mint is passed into the realtime client.",
+    },
+  ],
+};
+
+/** The React mount. Routing and server actions stay in app/, so next/ stays out. */
+const BRIDGE_BOUNDARY = {
+  patterns: [
+    {
+      group: ["next", "next/*"],
+      message:
+        "world/bridge mounts the scene and must not import next/. Routing and server " +
+        "actions stay in app/.",
+    },
+  ],
+};
+
+/**
  * The projector's restrictions exactly, which is what section 5 asks for, with
  * the messages written for what this layer actually does.
  *
  * The interpreter is the gesture path: `interpret(gesture, context) -> Intent[]`.
  * It describes what the user asked for and performs none of it, which is what
  * stops Build Mode turning the island into the source of truth - a dragged
- * building becomes a described `CreateAgent`, and `world/dispatch/` is what
- * turns that into the ordinary `POST` - which the API then authorizes, exactly
- * as it would from any other caller. No layer under `world/` decides what the
- * user is allowed to do. Purity is also what makes "dragging a building from the
- * plaza onto a tile creates an agent there" a unit test rather than a manual
- * click-through.
+ * building becomes a described move, and `world/dispatch/` is what turns that
+ * into the injected action - which the API then authorizes, exactly as it
+ * would from any other caller. `can` suppresses the offer. It is not a grant,
+ * and no layer under `world/` decides what the user is allowed to do. Purity
+ * is also what makes a gesture mapping a unit test rather than a click-through.
  *
  * `.tsx` is covered as well as `.ts`, unlike the projector's rule: the
  * quarantine block below ignores `world/**` wholesale, so a `.tsx` file here
@@ -117,7 +161,8 @@ const INTERPRETER_PURITY = {
       group: ["@/lib/api/*", "**/lib/api/*"],
       message:
         "world/interpreter describes what the user asked for; it must not perform it. " +
-        "world/dispatch is the one layer permitted to import the API client.",
+        "world/dispatch turns an intent into an effect through an action it was given, " +
+        "and it does not import the API client either.",
     },
   ],
 };
@@ -166,6 +211,14 @@ export default [
     // to the one above.
     files: ["world/interpreter/**/*.{ts,tsx}"],
     rules: { "no-restricted-imports": ["error", INTERPRETER_PURITY] },
+  },
+  {
+    files: ["world/dispatch/**/*.{ts,tsx}"],
+    rules: { "no-restricted-imports": ["error", DISPATCH_PURITY] },
+  },
+  {
+    files: ["world/bridge/**/*.{ts,tsx}"],
+    rules: { "no-restricted-imports": ["error", BRIDGE_BOUNDARY] },
   },
   {
     files: ["**/*.test.{ts,tsx}", "**/*.config.{ts,mts}"],

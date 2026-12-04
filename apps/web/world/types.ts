@@ -29,13 +29,14 @@
  * without a canvas.
  *
  * **`AgentStatus` is declared here rather than imported, because of the
- * boundary.** `world/dispatch/**` is the one directory under `world/`
- * permitted to import `@/lib/api/**`; this is not that directory. So the eight
- * values are written out below, and the drift guard that an import would have
- * given for free is a test instead: `world/types.test.ts` sits outside the
- * projector, may import the API, and asserts the two unions are mutually
- * assignable - so a ninth status on the backend, or a stale one here, is a
- * failing typecheck rather than a silent divergence.
+ * boundary.** The projector, the interpreter and dispatch are all forbidden
+ * from importing `@/lib/api/**`. Dispatch receives actions and does not
+ * fetch. So the eight values are written out below, and the drift guard that
+ * an import would have given for free is a test instead:
+ * `world/types.test.ts` sits outside those directories, may import the API,
+ * and asserts the two unions are mutually assignable - so a ninth status on
+ * the backend, or a stale one here, is a failing typecheck rather than a
+ * silent divergence.
  *
  * `WorldNodeKind` comes from `lib/realtime/frames`, the wire module these
  * inputs are already shaped by rather than a second source of truth, and is
@@ -45,7 +46,7 @@
  * so that the island and the agents page cannot word a status differently.
  */
 
-import type { WorldNodeKind } from "@/lib/realtime/frames";
+import type { WorldNodeKind, WorldSnapshot } from "@/lib/realtime/frames";
 
 /**
  * Every status an agent can hold: the members of Postgres's `agent_status`,
@@ -76,6 +77,17 @@ export type AgentStatus =
  * what lets the projector keep one import.
  */
 export type { WorldNodeKind };
+
+/**
+ * The body `POST …/world/autolayout` returns, which is the same body as
+ * `GET …/world`.
+ *
+ * Re-exported so `world/dispatch/**` can name that result while importing
+ * nothing but this module. The wire module these inputs are already shaped
+ * by is the one source; a second declaration would be a second thing to keep
+ * true. Type-only, so it erases with the import above.
+ */
+export type { WorldSnapshot };
 
 // ------------------------------------------------------------- what goes in ---
 
@@ -199,6 +211,18 @@ export interface Building {
   readonly known: boolean;
 }
 
+/**
+ * One cell of the grid.
+ *
+ * `q` is the column and `r` the row, which is the order the auto-layout walks
+ * and the order `world_nodes` stores. The scene turns a pointer into one of
+ * these before a gesture ever reaches the interpreter.
+ */
+export interface Tile {
+  readonly q: number;
+  readonly r: number;
+}
+
 /** One thing standing on the island. */
 export interface WorldEntity {
   /**
@@ -209,7 +233,7 @@ export interface WorldEntity {
   readonly key: string;
   readonly nodeKind: WorldNodeKind;
   readonly nodeId: string;
-  readonly tile: { readonly q: number; readonly r: number };
+  readonly tile: Tile;
   readonly footprint: { readonly width: number; readonly height: number };
   readonly rotation: number;
   readonly zOrder: number;
@@ -271,3 +295,99 @@ export interface WorldState {
   /** Empty in Build Mode, which has no animation by definition. */
   readonly intents: readonly AnimationIntent[];
 }
+
+// --------------------------------------------------------------- gestures ---
+
+/**
+ * One placed object, as a gesture names it.
+ *
+ * `kind` is `'node'` so a later referent (a route, a district) can join the
+ * union without overloading `nodeKind`. `id` is `node_id`. Together with
+ * `nodeKind` that is the primary key of `world_nodes` minus the project.
+ */
+export interface ObjectRef {
+  readonly kind: "node";
+  readonly nodeKind: WorldNodeKind;
+  readonly id: string;
+}
+
+/**
+ * What the pointer or the keyboard did.
+ *
+ * A drag's `tile` is already a cell. Screen-to-tile is the scene's job, and
+ * this layer never sees a pixel. A key carries the modifiers the browser
+ * reported; I1's moves do not read them, and dropping them here would make
+ * the next binding a shape change.
+ */
+export type Gesture =
+  | {
+      readonly kind: "pick";
+      /** The object under the pointer, or null when the pick hit empty ground. */
+      readonly target: ObjectRef | null;
+    }
+  | {
+      readonly kind: "drag";
+      readonly target: ObjectRef;
+      readonly tile: Tile;
+    }
+  | {
+      readonly kind: "key";
+      readonly key: string;
+      readonly ctrl: boolean;
+      readonly shift: boolean;
+    };
+
+/**
+ * What the interface may offer this viewer.
+ *
+ * `inspect` is the literal `true` because a pick opens the panel in both
+ * modes, including for a viewer. `arrange` is the world-write gate (moves,
+ * and auto-layout, which is `member+`). `configure` is carried for the panel
+ * the inspector opens; this layer does not read it.
+ */
+export interface Capabilities {
+  readonly inspect: true;
+  readonly arrange: boolean;
+  readonly configure: boolean;
+}
+
+/**
+ * Everything `interpret` is allowed to know.
+ *
+ * Plain data, copied in by the caller. `entities` and `grid` are the
+ * projector's, so a placement decision reads the same island the scene
+ * draws. `selection` is the island's own ui state, copied across; this layer
+ * does not import dispatch.
+ *
+ * **`can` is UX suppression only. The API is the authority.** A gesture this
+ * declines can still be refused by the route, and a gesture this allows is
+ * not a grant. Dispatch re-checks `mode` and `can` before it calls anything.
+ */
+export interface WorldContext {
+  readonly mode: IslandMode;
+  readonly selection: ObjectRef | null;
+  readonly entities: readonly WorldEntity[];
+  readonly grid: Grid | null;
+  readonly can: Capabilities;
+}
+
+/**
+ * What a gesture asked for. Nothing here has been performed.
+ *
+ * `Select`, `ClearSelection` and `OpenInspector` are ui: they change the
+ * island's own selection and inspector and make no call. `MovePlacement` is
+ * a command: it names a world mutation. `world/dispatch/` is what turns a
+ * command into an injected action, and the route, once it exists, is what
+ * authorizes it.
+ */
+export type Intent =
+  | { readonly kind: "Select"; readonly target: ObjectRef }
+  | { readonly kind: "ClearSelection" }
+  | { readonly kind: "OpenInspector"; readonly target: ObjectRef }
+  | {
+      readonly kind: "MovePlacement";
+      readonly ref: ObjectRef;
+      readonly tile: Tile;
+      /** Omitted when the gesture does not change the bearing. */
+      readonly rotation?: number;
+    };

@@ -3,11 +3,10 @@
  * and that its one copied union has not drifted from the API's.
  *
  * Its own file, outside `world/projector/`, because both checks need the API
- * types and `eslint.config.mjs` forbids the projector from importing
- * `@/lib/api/*` at all - tests included. The standing boundary gives
- * `world/dispatch/**` alone that import; this file is the one sanctioned
- * exception to it, because a copied union with nothing comparing it to its
- * original is the drift it exists to catch.
+ * types and `eslint.config.mjs` forbids the projector, the interpreter and
+ * dispatch from importing `@/lib/api/*` at all - tests included. This file
+ * is the drift guard that may, because a copied union with nothing comparing
+ * it to its original is the drift it exists to catch.
  *
  * The declarations are the test, and `tsc` covers this file: each `…Input` is
  * a subset of what the API returns, spelled the way the API spells it, so a
@@ -18,10 +17,20 @@
 import { describe, expect, it } from "vitest";
 
 import type { Agent, AgentStatus as ApiAgentStatus } from "@/lib/api/agents";
-import type { WorldLayout, WorldPlacement } from "@/lib/realtime/frames";
+import type {
+  WorldLayout,
+  WorldPlacement,
+  WorldSnapshot as WireWorld,
+} from "@/lib/realtime/frames";
 import { projectLive } from "@/world/projector/project";
 import { ISLAND_STATUSES } from "@/world/projector/rules";
-import type { AgentInput, AgentStatus, LayoutInput, PlacementInput } from "@/world/types";
+import type {
+  AgentInput,
+  AgentStatus,
+  LayoutInput,
+  PlacementInput,
+  WorldSnapshot as IslandWorld,
+} from "@/world/types";
 
 describe("the island's inputs", () => {
   it("are satisfied by the wire types the store already holds", () => {
@@ -110,10 +119,26 @@ const everyIslandStatusIsAnApiStatus: [AgentStatus] extends [ApiAgentStatus] ? t
 
 const everyApiStatusIsAnIslandStatus: [ApiAgentStatus] extends [AgentStatus] ? true : false = true;
 
+/**
+ * `world/types.ts` re-exports the wire's `WorldSnapshot` so dispatch can name
+ * the auto-layout result without importing the wire module. A local
+ * substitute that drifted would still compile the call sites that only set
+ * `layout` and `placements`, which is why both directions are checked.
+ */
+const worldSnapshotIsTheWires: [IslandWorld] extends [WireWorld]
+  ? [WireWorld] extends [IslandWorld]
+    ? true
+    : false
+  : false = true;
+
 describe("the island's status union", () => {
   it("is the API's status union, in both directions", () => {
     expect(everyIslandStatusIsAnApiStatus).toBe(true);
     expect(everyApiStatusIsAnIslandStatus).toBe(true);
+  });
+
+  it("re-exports the wire's world snapshot, in both directions", () => {
+    expect(worldSnapshotIsTheWires).toBe(true);
   });
 
   it("is the union the look-up table is actually keyed by", () => {
