@@ -400,6 +400,14 @@ restrictions as the projector; `world/dispatch/**` is the one directory permitte
 **Deleting `world/phaser/` still leaves a working product**, which remains a test: the
 backend suite and the non-world web suite stay green with it removed from the build.
 
+> **Renderer decided 2026-12-04 (P16).** Every `Phaser` and `world/phaser/` / `phaser/`
+> name in this section — the "Phaser-free" sentence, the tree, "Phaser raises gestures",
+> and this deletion sentence — is annotated, not rewritten. The renderer is three.js via
+> `@react-three/fiber` and `@react-three/drei`. The quarantined directory is
+> `world/scene/`. The deletion test now reads: deleting `world/scene/` still leaves a
+> working product. The pure layers stay free of React and of the renderer. Phaser stays
+> banned. No dependency and no `world/scene/` directory are added by the decision.
+
 ### Build Mode
 
 The island as an editor over the definition graph. No animation, no execution state.

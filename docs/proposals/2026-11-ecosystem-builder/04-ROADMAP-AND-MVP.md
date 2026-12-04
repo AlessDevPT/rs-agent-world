@@ -40,6 +40,10 @@ plan. The extra is real and breaks down as:
 | Minimal web pages needed early | +1 w | The island at I1 opens the real agent form, so a Simple-mode agent form exists in Phase 3 instead of Phase 8. Phase 8 then refines rather than creates |
 | Parallel-track context switching | +0.5 w | One developer alternating between Postgres and Phaser in a week pays a real tax |
 
+> **Noted 2026-12-04 (P16).** The library in that cell is historical. The renderer is
+> three.js in `world/scene/`, not Phaser. The cost of alternating with Postgres is
+> unchanged.
+
 **Gain: a demonstrable product at about week 8 instead of week 20.** The user-facing
 interaction model is validated before fifteen more weeks are spent behind it, and the
 builder's assumptions about the domain model are tested while the model is still cheap to
@@ -210,6 +214,10 @@ behaviour changes.
 > pure logic with unit tests and **no caller**: no page constructs the realtime
 > provider, and `interpreter/`, `dispatch/`, `phaser/` and `bridge/` do not exist. The
 > four island boxes are claims about what renders, so the count is unchanged at 33 of 38.
+>
+> **Noted 2026-12-04 (P16), after the paragraph above was written.** The visual directory
+> that does not exist is `scene/`, not `phaser/`. The renderer is three.js. The count is
+> still 33 of 38: P16 adds no scene.
 >
 > The ledger below was reconciled against the suites on 2026-11-17 and again on
 > 2026-11-20, when the realtime criteria were written for the first time: the gateway had
@@ -417,8 +425,15 @@ The first phase where something runs, and the first where something is visible.
 > still in no `package.json`, and **nothing is mounted**, so every acceptance box below
 > is still open on its own terms. `projectLive` takes two arguments rather than §5's
 > four, deliberately and recorded in `07-DECISION-RECORD.md`.
+>
+> **Renderer decided 2026-12-04 (P16).** Where this block says Phaser or `phaser/` —
+> including "neither Phaser nor Zustand" on 2026-11-17 — read three.js and `world/scene/`.
+> The renderer is three.js via `@react-three/fiber` and `@react-three/drei`. Neither is
+> in a `package.json`. Zustand stays out. Nothing is mounted, and no acceptance box
+> below moves.
 - `world/types.ts`, `projector/projectBuild` + `projectLive`, `interpreter/`, `dispatch/`,
   `phaser/`, `bridge/` — the final architecture, minimal content.
+  **Renamed 2026-12-04 (P16):** `phaser/` in this line is `scene/`.
 - Static isometric grid, one sprite per `building_kind`, agents placed from `world_nodes`.
   **The auto-layout must be called for there to be any**, and it is `member+`: the island
   calls it where it initialises a project's view, and a `viewer` reads whatever is there
@@ -542,6 +557,11 @@ The first phase where something runs, and the first where something is visible.
       What is in place is the boundary it will be measured against - a third
       `no-restricted-imports` block for `world/interpreter/**` joined the two from
       Phase 0 - and the direction already holds: nothing outside `world/` imports it.
+      **Renderer decided 2026-12-04 (P16).** The directory in this gate is `world/scene/`,
+      not `world/phaser/`. The box now reads: deleting `world/scene/` leaves the backend
+      suite and the non-world web suite green. Neither directory exists, and neither
+      three.js nor Phaser is in any `package.json`, so the gate is still not testable
+      and this box stays open. The checkbox line above is not rewritten.
       **Confirmed on 2026-11-20 (P3): these four boxes stay in Phase 3.** Moving I1 to
       Phase 4 would close this phase sooner and concentrate both island milestones into
       one - the opposite of why I1 was pulled early - and this box is the G8 gate.
@@ -1258,10 +1278,14 @@ Extends I2; replaces nothing.
 **Acceptance criteria**
 - [ ] Projector unit tests: every status and every event type maps to the documented visual
       state, with no Phaser imported.
+      **Noted 2026-12-04 (P16).** "No Phaser" still holds, and the projector also imports
+      no three.js. The purity ban is both. The box is not rewritten and not ticked.
 - [ ] Determinism: identical state and layout always produce an identical `WorldState`.
 - [ ] `interpret()` tests: every gesture produces the documented `Intent`, with no canvas.
 - [ ] **The isolation test:** backend and non-world web suites stay green with
       `world/phaser/` removed.
+      **Noted 2026-12-04 (P16).** The directory in this gate is `world/scene/`. The line
+      above is not rewritten. The directory does not exist yet.
 - [ ] Playwright: ingesting `workflow.step_dispatched` makes the scene receive a `walk_to`
       for that entity.
 - [ ] 50 agents at 20 events/second stays above 50 fps on a mid-range laptop.
@@ -1423,6 +1447,10 @@ The estimate is 24–30 weeks to M5, and it assumes:
 | One PostgreSQL, no broker, no Kubernetes before Phase 11 | introducing any of them early adds a week and an operational surface |
 | Phaser for the island | the prototype at I1 is the point at which that choice is cheap to revisit |
 | Art is placeholder until Phase 9 | commissioned art is calendar time, not developer time; start it at Phase 6 if it is wanted for M4 |
+
+> **Revisited 2026-12-04 (P16).** The "Phaser for the island" row was the assumption this
+> table said was cheap to revisit at the I1 prototype. It has been. The renderer is
+> three.js, and the quarantined directory is `world/scene/`. The row is not rewritten.
 | No compliance or certification work in v1 | SOC 2 or similar is its own project |
 
 **The honest lever on the timeline is §7's scope table, not the phase list.** Compressing
@@ -1557,6 +1585,10 @@ transactional". That was correct, and it is now the product.
 | The builder creates something harmful or expensive | Propose/apply, `requires_consent`, object caps, nothing published or enabled on apply, bounded by the caller's role at plan time |
 | Beginners still find it too complex | Simple mode with a vocabulary lint, safe-by-default approvals, and Phase 8 before Phase 9 so the plain UI is tested first |
 | The island becomes the source of truth | `interpret()` is pure and cannot fetch; `world/dispatch/` is the only layer that may call an API; the isolation test keeps the product working without Phaser; the layout tables hold no execution state |
+
+> **Noted 2026-12-04 (P16).** The isolation test in that row keeps the product working
+> without the visual layer, which is `world/scene/` (three.js), not Phaser. The
+> mitigation is otherwise unchanged. The cell is not rewritten.
 | Secrets leak | Entities with no field for them, AAD tenant binding, declared `secret_fields`, four redaction channels, and the canary test |
 | Scope expands until nothing ships | §7's right-hand column, and one reliable instance per category |
 

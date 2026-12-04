@@ -4,9 +4,10 @@ import tseslint from "@typescript-eslint/eslint-plugin";
 import tsparser from "@typescript-eslint/parser";
 
 /**
- * The three boundary rules below are the frontend half of goal G8 in
- * docs/01-ARCHITECTURE.md: the isometric island must stay a projection of
- * domain state, deletable without touching anything else.
+ * The three boundary rules below are the frontend half of goal G8: the island
+ * must stay a projection of domain state, deletable without touching anything
+ * else. P16 (2026-12-04) names the renderer three.js and the quarantined
+ * directory world/scene/. Phaser stays banned so the contract is not weakened.
  *
  * Each is configured before the directory it governs holds any code, because
  * a rule added after the fact only documents violations that already exist.
@@ -17,19 +18,31 @@ import tsparser from "@typescript-eslint/parser";
  * `03-API-AND-FRONTEND.md` section 5 specifies it as covering
  * `world/interpreter/**` "with the same restrictions as the projector".
  */
-const PHASER_QUARANTINE = {
+const SCENE_QUARANTINE = {
   patterns: [
     {
       group: ["phaser", "phaser/*"],
       message:
-        "Phaser may only be imported inside world/phaser/. Everything else talks to the " +
-        "projector's plain WorldState (docs/01-ARCHITECTURE.md section 6).",
+        "Phaser stays banned (P16, 2026-12-04). The island renderer is three.js, and only " +
+        "inside world/. Everything else talks to the projector's plain WorldState.",
     },
     {
-      group: ["**/world/phaser/*", "@/world/phaser/*"],
+      group: ["three", "three/*", "@react-three/*"],
       message:
-        "world/phaser/ is private to the visual layer. Import from world/projector or " +
-        "world/types instead, so deleting the scene cannot break the app.",
+        "three and @react-three/* may only be imported inside world/. Everything else talks " +
+        "to the projector's plain WorldState (P16, 2026-12-04).",
+    },
+    {
+      group: [
+        "**/world/scene/*",
+        "@/world/scene/*",
+        "**/world/phaser/*",
+        "@/world/phaser/*",
+      ],
+      message:
+        "world/scene/ is private to the visual layer. Import from world/projector or " +
+        "world/types instead, so deleting the scene cannot break the app. world/phaser/ " +
+        "stays banned; P16 renamed that directory and did not reopen it.",
     },
   ],
 };
@@ -37,10 +50,22 @@ const PHASER_QUARANTINE = {
 const PROJECTOR_PURITY = {
   patterns: [
     {
-      group: ["phaser", "phaser/*", "react", "react-dom", "next/*"],
+      group: [
+        "phaser",
+        "phaser/*",
+        "three",
+        "three/*",
+        "@react-three/*",
+        "**/world/scene/*",
+        "@/world/scene/*",
+        "react",
+        "react-dom",
+        "next/*",
+      ],
       message:
         "world/projector must stay pure: plain data in, plain WorldState out. No React, " +
-        "no Phaser, no framework - that is what makes it unit-testable without a canvas.",
+        "no Phaser, no three.js, no framework - that is what makes it unit-testable " +
+        "without a canvas.",
     },
     {
       group: ["@/lib/api/*", "**/lib/api/*"],
@@ -71,10 +96,22 @@ const PROJECTOR_PURITY = {
 const INTERPRETER_PURITY = {
   patterns: [
     {
-      group: ["phaser", "phaser/*", "react", "react-dom", "next/*"],
+      group: [
+        "phaser",
+        "phaser/*",
+        "three",
+        "three/*",
+        "@react-three/*",
+        "**/world/scene/*",
+        "@/world/scene/*",
+        "react",
+        "react-dom",
+        "next/*",
+      ],
       message:
         "world/interpreter must stay pure: a gesture and a context in, Intents out. No " +
-        "React, no Phaser, no framework - a gesture mapping is a unit test, not a click.",
+        "React, no Phaser, no three.js, no framework - a gesture mapping is a unit test, " +
+        "not a click.",
     },
     {
       group: ["@/lib/api/*", "**/lib/api/*"],
@@ -117,7 +154,7 @@ export default [
     // Everything except the visual layer itself.
     files: ["**/*.{ts,tsx}"],
     ignores: ["world/**"],
-    rules: { "no-restricted-imports": ["error", PHASER_QUARANTINE] },
+    rules: { "no-restricted-imports": ["error", SCENE_QUARANTINE] },
   },
   {
     files: ["world/projector/**/*.ts"],

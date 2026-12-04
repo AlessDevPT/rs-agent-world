@@ -1,5 +1,14 @@
 # Five bots on one repository
 
+> **Superseded 2026-12-04.** The five-bot model in this directory — one shared worktree,
+> one writer per path, only the Release bot commits — is history. The brief every agent
+> reads is the root [`AGENTS.md`](../../AGENTS.md): one task per agent, its own branch,
+> one pull request. These role prompts stay as history; do not follow their git rules.
+>
+> The note below about uncommitted work is stale. The projector, the third lint rule,
+> decision P15 and this directory are on `main`. A fresh clone has them. Do not treat
+> "part of it is uncommitted" as the current state of the repository.
+
 Prompts for five agents working on AgentWorld. Paste a file's whole contents as that
 bot's system prompt / custom instructions; each is self-contained, so the shared context
 is repeated rather than linked.

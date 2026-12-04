@@ -161,6 +161,10 @@ documented in `01-DOMAIN-AND-PROTOCOL.md` §7, and has a v1.1 candidate.
 | — | A "team" compiles to a real `workflow_version` — one execution engine, always | 4 | 03 §7.1 |
 | C11 | Three parallel tracks; demonstrable product at M1, about week eight | — | 04 §1 |
 
+> **Renderer, 2026-12-04 (P16).** K17's "Phaser-free" still holds for `project()` and the
+> projector, and now means three.js-free there as well. The visual layer itself is
+> three.js in `world/scene/`, not Phaser in `world/phaser/`. The row above is not rewritten.
+
 ### Decided rather than asked
 
 | Decision | Rationale |
@@ -446,6 +450,10 @@ box, because nothing it added renders.
 | **P13** | **`ExecutionService._publish` is an approved producer of the existing `definition.workflow.updated`**, and the test-harness writer in `services/agent_test.py` is excluded. Publishing a workflow is **one** logical operation emitting **one** event, whatever it writes internally. No new event type: the eleven stand | `WorkflowRepository.publish` moves `workflows.current_version_id` - its own docstring says publishing *is* moving that pointer - and that column is in the API view, populated on the workflow response and deciding each version's `is_current`. So publishing changes the definition a client holds, while `_publish` appended nothing and wrote only an audit row: a client's workflow detail would go stale and `resume` would never replay the change, because nothing recorded it. That is the hole R8 exists to close, and closing it needs no protocol surface - `definition.workflow.updated` already exists and `workflow.updated` is already the frame a client needs in order to refetch. The harness writer is excluded because `WorkflowRepository.list_all` filters `test_for_agent_id IS NULL`, so a harness is not a member of the listing that snapshot and delta keep in sync | `04-…` R8; `08-…` §5.1 rule 4 |
 | **P14** | **The dedicated `POST /v1/projects/{id}/world/autolayout` is the island's only writer, and the project's `world_layouts` row is the lock every writer that chooses or changes a tile must take.** No placement is written when an agent is created or registers. P14.1 is the product owner's instruction of 2026-12-01; **P14.2, the lock, was proposed by the implementer and approved on 2026-12-02** | Two questions the specifications left open. **Who writes**: `03-API-AND-FRONTEND.md` §5's Island API table lists the route, and its prose said only that "autolayout runs on creation" - a placement written inside `POST …/agents` would make the one `INSERT` into `agents` able to fail because a tile was taken, and would put a presentation write inside a domain operation, so the trigger is a client call and not a lifecycle hook. **How it stays safe**: `world_nodes_tile_key` can refuse a duplicate tile but cannot stop two callers *choosing* the same free one, because choosing is a read followed by a write, so writers serialise on one row per project - `EventRepository._ensure_cursor`'s idiom, insert `ON CONFLICT DO NOTHING` then `SELECT … FOR UPDATE` | `03-…` §5; `services/world.py`, `repositories/world.py` |
 | **P15** | **`projectLive(definition, layout)` takes two arguments, not §5's four**, and `world/types.ts` declares `AgentStatus` rather than importing it. With them: status words come from `statusLabel`, an archived agent emits no animation intent, there is no per-entity `movable` flag, a third lint block covers `world/interpreter/**`, the resume cursor is `cursor - 1`, and a snapshot replaces the connections map while merging everything else | At I1 an agent's `status` is folded onto the agent and arrives on an `agent.updated` delta, so the definition view carries everything Live Mode draws and the two extra inputs would be parameters nothing reads - `execution` earns its place at I2, `recent` with the event-keyed animations. The local `AgentStatus` is the import boundary applied to `world/` as written (`world/dispatch/**` alone may import `@/lib/api/**`), with a both-directions typecheck in `world/types.test.ts` standing in for the drift guard the import gave for free. No lint rule enforces that, which `docs/STATUS.md` §4 records as a gap rather than fixing by weakening G8 | `03-…` §5 (amended at the signature); P15 in full below; `apps/web/world/`, `apps/web/lib/realtime/`, `apps/web/eslint.config.mjs` |
+| **P16** | **The island renderer is three.js (`@react-three/fiber`, `@react-three/drei`), and the quarantined directory is `world/scene/`, not `world/phaser/`.** The decision adds no dependency and no scene | The owner's working prototype is three.js, and the long-term goal is a 3D world as the main UI. Building Phaser would mean a second scene. K17 is unchanged: the pure projection stays renderer-free. Phaser stays banned so the contract is not weakened | P16 in full below; `apps/web/eslint.config.mjs`; `apps/web/world/README.md`; `04-…` island deletion gate |
+
+> **P3, noted 2026-12-04 (P16).** The `world/phaser/` box named in P3's row is the deletion
+> gate. The directory in that gate is now `world/scene/`. The row is not rewritten.
 
 **What these decisions did not change.** The scope sentence, the phase boundaries other
 than P2's and P5's single-criterion moves, and every acceptance criterion's substance
@@ -1027,6 +1035,8 @@ architecture decision - a later change to any of them needs no entry here.
 - **It ticks no island acceptance box.** All four are claims about what the island
   renders, Phase 3 stays at 33 of 38, and T14's `world/phaser/` deletion gate is
   untouched. What this removed is a precondition, not a criterion.
+  **Noted 2026-12-04 (P16).** That gate's directory is `world/scene/`. It is still
+  untouched, and still not a box this endpoint could tick.
 
 ---
 
@@ -1094,3 +1104,45 @@ Nothing here says the island works. It renders nothing: no page constructs
 `bridge/` do not exist. The four island criteria are claims about what a user sees, and
 each one still says why it is open at
 [`04-ROADMAP-AND-MVP.md`](04-ROADMAP-AND-MVP.md).
+
+> **Noted 2026-12-04 (P16).** The missing visual directory is `scene/`, not `phaser/`.
+> The sentence above is what was true when P15 was written. P16 does not add the directory.
+
+---
+
+### P16 in full — the island renderer is three.js
+
+**Decided 2026-12-04, by the product owner. Not implemented in this change.** No scene
+directory is added, and neither `three`, `@react-three/fiber` nor `@react-three/drei` is
+in any `package.json`. Phaser is not added either. Phase 3 stays at 33 of 38. No
+acceptance box moves, because nothing here renders.
+
+The island renderer is **three.js**, mounted with **@react-three/fiber** and
+**@react-three/drei**. It is not Phaser. The quarantined visual directory is
+**`world/scene/`**, not `world/phaser/`.
+
+**Why.** The owner's working prototype (`agentworld-island`) is three.js — three 0.187,
+React Three Fiber 9.8, drei 10.7 — and the long-term goal is a 3D world as the main
+interface. Recording Phaser would mean rewriting a scene that already exists. The
+timeline table in `04-ROADMAP-AND-MVP.md` said the renderer choice was cheap to revisit
+at the I1 prototype. This is that revisit.
+
+**What stays true.** K17 is unchanged in substance: the island is a projection, and
+`project()` / `world/projector/` stay free of the renderer, of React and of fetching.
+The deletion gate is the same test against a renamed directory: deleting `world/scene/`
+leaves the backend suite and the non-world web suite green. The directory does not exist
+yet, so the gate is still not testable. The eslint blocks keep every previous Phaser ban
+and add `three`, `three/*`, `@react-three/*`, `**/world/scene/*` and `@/world/scene/*`.
+That was checked by planting a forbidden import and watching lint fail, then deleting
+the plant. The plant is not in the tree.
+
+**What may be lifted later, and what may not.** From the prototype: the scene, the
+camera, the lights, the procedural buildings, the materials, the raycast, and the grid
+maths. Not its data path, its fixtures, its layout JSON or other persistence, its editor
+or context state model, or any fetching outside `world/dispatch/**`. No mock data path
+may exist under `apps/web/world/`. That remains acceptance box 1.
+
+**What this does not decide.** The shape of `Gesture`, `WorldContext` and `Intent`, what
+`OpenInspector` resolves to, and the other open questions listed in `AGENTS.md`. Those
+stay the owner's.
+
