@@ -4,12 +4,18 @@ import tseslint from "@typescript-eslint/eslint-plugin";
 import tsparser from "@typescript-eslint/parser";
 
 /**
- * The two boundary rules below are the frontend half of goal G8 in
+ * The three boundary rules below are the frontend half of goal G8 in
  * docs/01-ARCHITECTURE.md: the isometric island must stay a projection of
  * domain state, deletable without touching anything else.
  *
- * They are configured in Phase 0, before `world/` contains any code, because
+ * Each is configured before the directory it governs holds any code, because
  * a rule added after the fact only documents violations that already exist.
+ * The first two date from Phase 0. The third is the gesture layer's, added
+ * while `world/interpreter/` was still empty: decision C9 of the
+ * ecosystem-builder proposal calls for it in those words - "the rules stay; a
+ * third scoped rule is added for the gesture layer" - and
+ * `03-API-AND-FRONTEND.md` section 5 specifies it as covering
+ * `world/interpreter/**` "with the same restrictions as the projector".
  */
 const PHASER_QUARANTINE = {
   patterns: [
@@ -40,6 +46,41 @@ const PROJECTOR_PURITY = {
       group: ["@/lib/api/*", "**/lib/api/*"],
       message:
         "world/projector receives DomainState as an argument; it must not fetch anything.",
+    },
+  ],
+};
+
+/**
+ * The projector's restrictions exactly, which is what section 5 asks for, with
+ * the messages written for what this layer actually does.
+ *
+ * The interpreter is the gesture path: `interpret(gesture, context) -> Intent[]`.
+ * It describes what the user asked for and performs none of it, which is what
+ * stops Build Mode turning the island into the source of truth - a dragged
+ * building becomes a described `CreateAgent`, and `world/dispatch/` is what
+ * turns that into the ordinary `POST` - which the API then authorizes, exactly
+ * as it would from any other caller. No layer under `world/` decides what the
+ * user is allowed to do. Purity is also what makes "dragging a building from the
+ * plaza onto a tile creates an agent there" a unit test rather than a manual
+ * click-through.
+ *
+ * `.tsx` is covered as well as `.ts`, unlike the projector's rule: the
+ * quarantine block below ignores `world/**` wholesale, so a `.tsx` file here
+ * would otherwise be bound by nothing at all.
+ */
+const INTERPRETER_PURITY = {
+  patterns: [
+    {
+      group: ["phaser", "phaser/*", "react", "react-dom", "next/*"],
+      message:
+        "world/interpreter must stay pure: a gesture and a context in, Intents out. No " +
+        "React, no Phaser, no framework - a gesture mapping is a unit test, not a click.",
+    },
+    {
+      group: ["@/lib/api/*", "**/lib/api/*"],
+      message:
+        "world/interpreter describes what the user asked for; it must not perform it. " +
+        "world/dispatch is the one layer permitted to import the API client.",
     },
   ],
 };
@@ -81,6 +122,13 @@ export default [
   {
     files: ["world/projector/**/*.ts"],
     rules: { "no-restricted-imports": ["error", PROJECTOR_PURITY] },
+  },
+  {
+    // Flat config replaces a rule's options rather than merging them, so this
+    // block carries every group the interpreter is bound by, not an addition
+    // to the one above.
+    files: ["world/interpreter/**/*.{ts,tsx}"],
+    rules: { "no-restricted-imports": ["error", INTERPRETER_PURITY] },
   },
   {
     files: ["**/*.test.{ts,tsx}", "**/*.config.{ts,mts}"],
